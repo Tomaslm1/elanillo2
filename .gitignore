@@ -1,5 +1,8 @@
-node_modules
-# Keep environment variables out of version control
+node_modules/
 .env
-
-/generated/prisma
+.env.local
+# respaldos del .env (tienen claves): nunca al repo
+.env.bak*
+*.env.bak*
+dist/
+backend/reports/

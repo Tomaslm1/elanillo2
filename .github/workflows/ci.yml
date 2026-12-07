@@ -1,0 +1,64 @@
+# CI de Ideator: en cada push/PR a main corre los tests del backend contra un
+# Postgres temporal (IA simulada, no usa la key de Azure) y compila el frontend.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ideator_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ideator_test
+      DIRECT_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ideator_test
+      JWT_SECRET: ci-secret
+      NODE_ENV: test
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npx prisma migrate deploy
+      # Corre todas las pruebas (unitarias + funcionales) y genera el reporte
+      # que muestra la pantalla "Pruebas" de la app.
+      - run: npm run test:report
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-report
+          path: backend/reports/test-report.json
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build

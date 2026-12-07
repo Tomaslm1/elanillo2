@@ -1,5 +1,3 @@
-// Modelo de datos de Ideator.
-// Cliente: prisma-client-js (CommonJS) + driver adapter @prisma/adapter-pg (obligatorio en Prisma 7).
 generator client {
   provider = "prisma-client-js"
 }
@@ -25,32 +23,9 @@ enum ProjectRole {
   VIEWER
 }
 
-// Etapas del proceso de definición, en orden.
-enum Stage {
-  DEFINITION
-  DATA_MODEL
-  API
-  FRONTEND
-  ARCHITECTURE
-  REVIEW
-}
-
-enum StageStatus {
-  NOT_STARTED
-  DRAFT
-  APPROVED
-  OUTDATED // estaba aprobada, pero una etapa anterior cambió después
-}
-
-enum QuestionStatus {
-  OPEN
-  ANSWERED
-  DISMISSED
-}
-
-enum MessageRole {
-  USER
-  ASSISTANT
+enum MembershipStatus {
+  PENDING
+  ACCEPTED
 }
 
 model User {
@@ -70,194 +45,200 @@ model User {
   updatedAt     DateTime     @updatedAt
   lastLoginAt   DateTime?
 
-  refreshTokens       RefreshToken[]
-  passwordResetTokens PasswordResetToken[]
-  projectsCreated     Project[]          @relation("ProjectCreator")
-  memberships         ProjectMember[]    @relation("MemberUser")
-  invitationsSent     ProjectMember[]    @relation("MemberInviter")
-  messages            Message[]
-  questionsAnswered   Question[]
-  stageVersions       StageVersion[]
-  auditLogs           AuditLog[]
+  createdProjects Project[]       @relation("ProjectCreator")
+  memberships     ProjectMember[]
+  stageMessages   StageMessage[]
+  activity        ActivityLog[]
+  resetTokens     PasswordResetToken[]
 
   @@index([email])
   @@map("users")
 }
 
-// Se guarda el hash SHA-256 del token, nunca el token en claro.
-model RefreshToken {
-  id        String   @id @default(uuid())
-  tokenHash String   @unique
-  userId    String
-  expiresAt DateTime
-  createdAt DateTime @default(now())
+// SCRUM-22 — Modelo de datos Proyecto + relación con usuarios.
+// El dueño de un proyecto NO se guarda en un campo aparte: al crearlo queda
+// como fila en `project_members` con role=OWNER, status=ACCEPTED. Así los
+// permisos siempre se consultan en un solo lugar (project_members), y
+// `createdById` acá solo sirve como dato de auditoría (quién lo creó
+// originalmente), no como fuente de permisos.
+model Project {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  // Documento base (enunciado del cliente): texto que la IA recibe en todas
+  // las etapas. Se sube como .md/.txt/.pdf; el frontend extrae el texto.
+  brief       String?
+  briefName   String?
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdById String
+  createdBy   User     @relation("ProjectCreator", fields: [createdById], references: [id])
 
-  @@index([userId])
-  @@map("refresh_tokens")
+  members     ProjectMember[]
+  // Todos los proyectos son privados: solo los miembros ACCEPTED pueden verlos
+  isPrivate   Boolean  @default(true)
+
+  messages    StageMessage[]
+  states      StageState[]
+  versions    StageVersion[]
+  documents   ProjectDocument[]
+  activity    ActivityLog[]
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([createdById])
+  @@map("projects")
 }
 
-model PasswordResetToken {
-  id        String   @id @default(uuid())
-  tokenHash String   @unique
-  userId    String
-  expiresAt DateTime
-  createdAt DateTime @default(now())
+// Relación N:N entre User y Project, con rol y estado de la invitación.
+// Un mismo usuario no puede tener dos filas para el mismo proyecto
+// (constraint @@unique) — así el endpoint de invitar (SCRUM-24) puede
+// detectar "ya es miembro" con un simple findUnique y responder 409.
+model ProjectMember {
+  id        String           @id @default(uuid())
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectId String
+  project   Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  role      ProjectRole
+  status    MembershipStatus @default(PENDING)
+
+  invitedAt   DateTime  @default(now())
+  respondedAt DateTime?
+
+  @@unique([projectId, userId])
+  @@index([projectId])
+  @@index([userId])
+  @@map("project_members")
+}
+
+// ─── Recuperación de contraseña (Sprint 2) ─────────────────────────────────
+// Se guarda solo el hash SHA-256 del token (nunca el token en claro), con
+// expiración y marca de uso para que no se pueda reutilizar.
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
 
   @@index([userId])
   @@map("password_reset_tokens")
 }
 
-model Project {
-  id           String   @id @default(uuid())
-  name         String   @db.VarChar(80)
-  description  String   @default("") @db.VarChar(300)
-  createdById  String
-  currentStage Stage    @default(DEFINITION)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+// ─── Historial / auditoría (Sprint 3) ──────────────────────────────────────
+model ActivityLog {
+  id        String   @id @default(uuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action    String   // ej: project.created, member.invited, stage.updated, stage.approved
+  detail    Json?
+  createdAt DateTime @default(now())
 
-  createdBy User            @relation("ProjectCreator", fields: [createdById], references: [id])
-  members   ProjectMember[]
-  stages    ProjectStage[]
-  messages  Message[]
-  questions Question[]
-  auditLogs AuditLog[]
-  aiJobs    AiJob[]
-
-  @@map("projects")
+  @@index([projectId, createdAt])
+  @@map("activity_logs")
 }
 
-model ProjectMember {
-  projectId   String
-  userId      String
-  role        ProjectRole
-  invitedById String?
-  createdAt   DateTime    @default(now())
-
-  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  user      User    @relation("MemberUser", fields: [userId], references: [id], onDelete: Cascade)
-  invitedBy User?   @relation("MemberInviter", fields: [invitedById], references: [id], onDelete: SetNull)
-
-  @@id([projectId, userId])
-  @@index([userId])
-  @@map("project_members")
+// ─── Ideator (Sprints 4-10) ────────────────────────────────────────────────
+// Etapas en orden. Cada una tiene una conversación con la IA (StageMessage)
+// y un estado estructurado (StageState.data: JSON con usuarios, MVP, modelo
+// de BD, endpoints, etc. según la etapa) + un checklist de pendientes.
+enum IdeatorStage {
+  PROBLEM
+  MVP
+  DATABASE
+  API
+  FRONTEND
+  ARCHITECTURE
 }
 
-// Estado vigente de cada etapa. `content` es el JSON estructurado de la etapa
-// (ver src/stages/schemas.js). `version` se usa para bloqueo optimista.
-model ProjectStage {
-  id           String      @id @default(uuid())
+enum MessageRole {
+  USER
+  ASSISTANT
+}
+
+enum StageStatus {
+  DRAFT
+  APPROVED
+}
+
+enum DocumentKind {
+  SPECIFICATION
+  ARCHITECTURE
+}
+
+model StageMessage {
+  id        String       @id @default(uuid())
+  projectId String
+  project   Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  stage     IdeatorStage
+  role      MessageRole
+  content   String
+  // Quién escribió el mensaje (null para las respuestas de la IA)
+  authorId  String?
+  author    User?        @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  editedAt  DateTime?
+  createdAt DateTime     @default(now())
+
+  @@index([projectId, stage, createdAt])
+  @@map("stage_messages")
+}
+
+// Estado vigente de una etapa. `version` se incrementa en cada cambio y se
+// usa como bloqueo optimista: quien guarda manda la versión que vio; si otro
+// colaborador guardó entremedio, se responde 409 en vez de sobrescribir.
+model StageState {
+  id           String       @id @default(uuid())
   projectId    String
-  stage        Stage
-  status       StageStatus @default(NOT_STARTED)
-  content      Json?
-  version      Int         @default(0)
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  stage        IdeatorStage
+  data         Json
+  checklist    Json         // [{ id, label, status: pending|resolved, type: blocking|open, source: rule|ai }]
+  status       StageStatus  @default(DRAFT)
+  version      Int          @default(1)
   updatedById  String?
-  approvedById String?
   approvedAt   DateTime?
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @updatedAt
-
-  project  Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  versions StageVersion[]
+  approvedById String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
 
   @@unique([projectId, stage])
-  @@map("project_stages")
+  @@map("stage_states")
 }
 
-// Historial: cada cambio de contenido (IA o edición manual) queda como versión con su autor.
+// Fotografía inmutable de una etapa al aprobarla. Las etapas siguientes usan
+// la última versión aprobada como referencia; las anteriores quedan accesibles.
 model StageVersion {
-  id             String   @id @default(uuid())
-  projectStageId String
-  version        Int
-  content        Json
-  source         String // "ai" | "manual"
-  note           String   @default("")
-  createdById    String?
-  createdAt      DateTime @default(now())
+  id           String       @id @default(uuid())
+  projectId    String
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  stage        IdeatorStage
+  number       Int
+  data         Json
+  approvedById String?
+  createdAt    DateTime     @default(now())
 
-  projectStage ProjectStage @relation(fields: [projectStageId], references: [id], onDelete: Cascade)
-  createdBy    User?        @relation(fields: [createdById], references: [id], onDelete: SetNull)
-
-  @@unique([projectStageId, version])
+  @@unique([projectId, stage, number])
   @@map("stage_versions")
 }
 
-model Message {
-  id        String      @id @default(uuid())
-  projectId String
-  stage     Stage
-  role      MessageRole
-  content   String
-  authorId  String?
-  createdAt DateTime    @default(now())
-
-  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  author  User?   @relation(fields: [authorId], references: [id], onDelete: SetNull)
-
-  @@index([projectId, stage, createdAt])
-  @@map("messages")
-}
-
-// Preguntas que la IA (o la revisión de consistencia) deja abiertas.
-// Las `blocking` impiden aprobar la etapa y generar los documentos finales.
-model Question {
-  id           String         @id @default(uuid())
-  projectId    String
-  stage        Stage
-  text         String
-  reason       String         @default("")
-  options      String[]       @default([])
-  blocking     Boolean        @default(false)
-  source       String         @default("ai") // "ai" (conversación) | "review" (revisión de consistencia)
-  status       QuestionStatus @default(OPEN)
-  answer       String?
-  answeredById String?
-  answeredAt   DateTime?
-  createdAt    DateTime       @default(now())
-
-  project    Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  answeredBy User?   @relation(fields: [answeredById], references: [id], onDelete: SetNull)
-
-  @@index([projectId, stage, status])
-  @@map("questions")
-}
-
-model AuditLog {
-  id        String   @id @default(uuid())
-  projectId String
-  userId    String?
-  action    String
-  details   Json?
-  createdAt DateTime @default(now())
-
-  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  user    User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
-
-  @@index([projectId, createdAt])
-  @@map("audit_logs")
-}
-
-// Trabajo de IA en segundo plano (un turno puede tardar minutos). Solo uno "running" por proyecto
-// (índice único parcial creado en la migración SQL).
-model AiJob {
-  id          String    @id @default(uuid())
+// Documentos Markdown finales (Sprint 10): especificación y arquitectura.
+model ProjectDocument {
+  id          String       @id @default(uuid())
   projectId   String
-  stage       Stage?
-  kind        String // turn | generate | answers | review
-  status      String    @default("running") // running | succeeded | failed
-  result      Json?
-  error       Json?
-  createdById String?
-  createdAt   DateTime  @default(now())
-  finishedAt  DateTime?
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  kind        DocumentKind
+  content     String
+  generatedById String?
+  createdAt   DateTime     @default(now())
 
-  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
-
-  @@index([projectId, status])
-  @@map("ai_jobs")
+  @@index([projectId, kind, createdAt])
+  @@map("project_documents")
 }

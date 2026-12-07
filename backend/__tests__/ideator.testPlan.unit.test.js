@@ -1,0 +1,86 @@
+// Tests unitarios del plan de pruebas que Ideator genera para CADA PROYECTO
+// (las pruebas unitarias y funcionales del producto que se está definiendo).
+// Se derivan de las etapas aprobadas. No usan BD ni IA.
+const { getStage } = require('../ideator/stages');
+const { buildTestPlan, testPlanMarkdown } = require('../ideator/testPlan');
+const F = require('./helpers/fixtures');
+
+const approve = (keys, overrides = {}) =>
+  Object.fromEntries(keys.map((k) => [k, { number: 1, data: getStage(k).normalize({ ...F[k], ...(overrides[k] || {}) }) }]));
+const ALL = ['PROBLEM', 'MVP', 'DATABASE', 'API', 'FRONTEND'];
+const scenarios = (list) => list.map((t) => t.scenario).join(' | ');
+
+describe('Plan de pruebas por proyecto', () => {
+  test('sin etapas aprobadas no hay pruebas, y crece a medida que se aprueban etapas', () => {
+    expect(buildTestPlan({})).toEqual({ unit: [], functional: [], basedOn: [] });
+    const soloMvp = buildTestPlan(approve(['PROBLEM', 'MVP']));
+    const completo = buildTestPlan(approve(ALL));
+    expect(soloMvp.basedOn).toEqual(['MVP']);
+    expect(completo.basedOn).toEqual(['MVP', 'DATABASE', 'API', 'FRONTEND']);
+    expect(completo.unit.length).toBeGreaterThan(soloMvp.unit.length);
+    expect(completo.functional.length).toBeGreaterThan(soloMvp.functional.length);
+  });
+
+  test('UNITARIAS: cada regla de negocio del MVP', () => {
+    const { unit } = buildTestPlan(approve(['MVP']));
+    expect(unit).toEqual([expect.objectContaining({ id: 'TU-01', area: 'Reglas de negocio', stage: 'MVP', scenario: 'Un bloque solo puede reservarse una vez' })]);
+  });
+
+  test('UNITARIAS: restricciones del modelo de datos (obligatorios, únicos, FK y ON DELETE)', () => {
+    const text = scenarios(buildTestPlan(approve(['DATABASE'])).unit);
+    expect(text).toMatch(/"users" sin los campos obligatorios \(email, role\)/);
+    expect(text).toMatch(/dos registros de "users" con el mismo "email"/);
+    expect(text).toMatch(/"sessions" con "student_id" que no existe en "users"/);
+    const cascade = buildTestPlan(approve(['DATABASE'])).unit.find((t) => /Eliminar un registro de "users"/.test(t.scenario));
+    expect(cascade.expected).toMatch(/CASCADE/);
+  });
+
+  test('UNITARIAS: validaciones de parámetros y políticas de acceso de la API', () => {
+    const api = {
+      ...F.API,
+      endpoints: [
+        {
+          id: 'ep_x', method: 'POST', path: '/sessions', summary: 'Agendar', entity: 'sessions', requiresAuth: true, roles: ['Estudiante'],
+          requiresMembership: false, authorization: 'solo el propio estudiante',
+          params: { path: [], query: [], headers: [], body: [{ name: 'starts_at', type: 'datetime', required: true, validation: 'debe ser una fecha futura' }] },
+          responses: [{ status: 201, description: 'creada' }],
+        },
+      ],
+    };
+    const { unit } = buildTestPlan(approve(['API'], { API: api }));
+    expect(unit.map((t) => t.area)).toEqual(['Validaciones · POST /api/sessions', 'Autorización']);
+    expect(unit[0].scenario).toMatch(/"starts_at" \(datetime, obligatorio\): debe ser una fecha futura/);
+    expect(unit[1].scenario).toMatch(/roles Estudiante; solo el propio estudiante/);
+  });
+
+  test('FUNCIONALES: recorrido principal de punta a punta y cada caso borde', () => {
+    const { functional } = buildTestPlan(approve(['MVP']));
+    expect(functional[0]).toMatchObject({ id: 'TF-01', area: 'Recorrido principal' });
+    expect(functional[0].scenario).toMatch(/1\) Estudiante: Busca un ramo 2\) Estudiante: Agenda con un tutor/);
+    expect(functional.filter((t) => t.area === 'Casos borde')).toHaveLength(F.MVP.edgeCases.length);
+  });
+
+  test('FUNCIONALES: una prueba por cada respuesta documentada de cada endpoint (éxito y errores)', () => {
+    const { functional } = buildTestPlan(approve(['API']));
+    const expected = F.API.endpoints.reduce((n, e) => n + e.responses.length, 0);
+    expect(functional.filter((t) => t.area.startsWith('API · '))).toHaveLength(expected);
+    expect(functional.find((t) => t.expected.startsWith('Responde 401')).scenario).toMatch(/Sin sesión/);
+  });
+
+  test('FUNCIONALES: lo que cambia en cada pantalla según el rol', () => {
+    const fe = { ...F.FRONTEND, screens: F.FRONTEND.screens.map((s, i) => (i === 0 ? { ...s, roleVariants: [{ role: 'Tutor', differences: 'Ve su agenda en vez del buscador' }] } : s)) };
+    const { functional } = buildTestPlan(approve(['FRONTEND'], { FRONTEND: fe }));
+    const variants = fe.screens.reduce((n, sc) => n + (sc.roleVariants || []).length, 0);
+    expect(functional).toHaveLength(variants);
+    expect(functional).toContainEqual(expect.objectContaining({ stage: 'FRONTEND', area: `Interfaz · ${fe.screens[0].name}`, expected: 'Ve su agenda en vez del buscador' }));
+  });
+
+  test('Markdown: secciones de unitarias y funcionales con su cantidad, y celdas sin romper la tabla', () => {
+    const plan = buildTestPlan(approve(ALL, { MVP: { requirements: { ...F.MVP.requirements, businessRules: [{ description: 'A | B\nC' }] } } }));
+    const md = testPlanMarkdown(plan);
+    expect(md).toMatch(new RegExp(`### F.1 Pruebas unitarias \\(${plan.unit.length}\\)`));
+    expect(md).toMatch(new RegExp(`### F.2 Pruebas funcionales \\(${plan.functional.length}\\)`));
+    expect(md).toMatch(/\| TU-01 \| Reglas de negocio \| A \/ B C \|/);
+    expect(testPlanMarkdown(buildTestPlan({}))).toMatch(/Sin decisiones aprobadas/);
+  });
+});
