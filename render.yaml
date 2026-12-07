@@ -1,0 +1,54 @@
+# Despliegue de Ideator en Render (un solo servicio web).
+# El backend (Express) sirve la API en /api y también el frontend compilado
+# (React + Vite), así que hay UNA sola URL, sin CORS, y las cookies de sesión
+# son del mismo origen. La BD sigue en Supabase y la IA en Azure OpenAI.
+# Paso a paso: docs/DESPLIEGUE.md
+services:
+  - type: web
+    name: ideator
+    runtime: node
+    plan: free
+    region: oregon # cerca de Supabase us-west-2
+    branch: main
+    autoDeploy: true
+    # --include=dev: con NODE_ENV=production npm omitiría vite (frontend) y
+    # prisma (backend, lo necesita `prisma generate` en el postinstall).
+    buildCommand: cd frontend && npm ci --include=dev && npm run build && cd ../backend && npm ci --include=dev
+    # `npm start` aplica primero las migraciones pendientes (prisma migrate deploy)
+    # en la BD de Supabase y luego levanta el servidor.
+    startCommand: cd backend && npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      # Los siguientes se completan a mano en el panel de Render (son secretos
+      # o dependen de la URL que Render asigne).
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_DATABASE_URL
+        sync: false
+      - key: AZURE_OPENAI_ENDPOINT
+        sync: false
+      - key: AZURE_OPENAI_API_KEY
+        sync: false
+      - key: AZURE_OPENAI_DEPLOYMENT
+        sync: false
+      # Opcionales: tope de salida y espera de la IA (por defecto 32000 tokens y 300000 ms)
+      - key: AZURE_OPENAI_MAX_OUTPUT_TOKENS
+        sync: false
+      - key: AZURE_OPENAI_TIMEOUT_MS
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_CALLBACK_URL
+        sync: false

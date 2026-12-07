@@ -3,3 +3,6 @@ node_modules
 .env
 
 /generated/prisma
+
+# Script local de diagnóstico de conexión a la DB (no es parte del proyecto)
+diagnostico-db.js

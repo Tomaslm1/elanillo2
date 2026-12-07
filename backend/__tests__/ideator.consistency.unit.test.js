@@ -1,0 +1,53 @@
+// Revisión final: cada observación de la IA trae cómo corregirla, etapa por etapa.
+const consistency = require('../ideator/consistency');
+
+describe('Correcciones recomendadas en la revisión de consistencia', () => {
+  test('el prompt pide "fixes" por etapa y un máximo de observaciones', () => {
+    const [system] = consistency.buildConsistencyMessages({ name: 'P' }, {});
+    expect(system.content).toMatch(/"fixes"/);
+    expect(system.content).toMatch(/Máximo 12 observaciones/);
+  });
+
+  test('normaliza: etapas válidas, correcciones ordenadas, errores primero y textos recortados', () => {
+    const issues = consistency.normalizeIssues({
+      issues: [
+        { severity: 'warning', stages: ['frontend'], message: 'Sugerencia menor', fixes: [] },
+        {
+          severity: 'error',
+          stages: ['API', 'NO_EXISTE'],
+          message: 'Contradicción',
+          fixes: [
+            { stage: 'FRONTEND', change: 'Agregar la pantalla de cargas pendientes' },
+            { stage: 'inventada', change: 'se descarta' },
+            { stage: 'DATABASE', change: '' },
+            { stage: 'database', change: 'Quitar la restricción única por instante' },
+          ],
+        },
+        { severity: 'error', message: '' },
+      ],
+    });
+    expect(issues).toHaveLength(2);
+    expect(issues[0].severity).toBe('error');
+    expect(issues[0].fixes).toEqual([
+      { stage: 'DATABASE', change: 'Quitar la restricción única por instante' },
+      { stage: 'FRONTEND', change: 'Agregar la pantalla de cargas pendientes' },
+    ]);
+    expect(issues[0].stages).toEqual(['DATABASE', 'API', 'FRONTEND']);
+    expect(issues[1]).toMatchObject({ severity: 'warning', stages: ['FRONTEND'], fixes: [] });
+  });
+
+  test('el revisor recibe la revisión anterior y solo bloquea lo que no se puede cumplir', () => {
+    const prev = [{ severity: 'error', message: 'E04: no hay lista de cargas pendientes' }];
+    const msgs = consistency.buildConsistencyMessages({ name: 'P', brief: 'Caso' }, {}, prev);
+    expect(msgs[0].content).toMatch(/SOLO en dos casos/);
+    expect(msgs[1].content).toMatch(/REVISIÓN ANTERIOR[\s\S]*1\. \[error\] E04: no hay lista de cargas pendientes/);
+    expect(consistency.buildConsistencyMessages({ name: 'P' }, {})[1].content).not.toMatch(/REVISIÓN ANTERIOR/);
+  });
+
+  test('limita a 12 observaciones y tolera respuestas vacías', () => {
+    const many = Array.from({ length: 20 }, (_, i) => ({ severity: 'warning', message: `obs ${i}` }));
+    expect(consistency.normalizeIssues({ issues: many })).toHaveLength(12);
+    expect(consistency.normalizeIssues(null)).toEqual([]);
+    expect(consistency.normalizeIssues({ issues: 'x' })).toEqual([]);
+  });
+});

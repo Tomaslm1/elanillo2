@@ -1,0 +1,152 @@
+/**
+ * Plan de pruebas del PRODUCTO que se está definiendo (no del Ideator).
+ *
+ * Se deriva de forma determinística de las decisiones APROBADAS de cada
+ * etapa, así siempre está sincronizado con ellas y crece a medida que el
+ * equipo aprueba etapas:
+ *
+ *  UNITARIAS (una pieza aislada de lógica, sin interfaz ni red):
+ *   - cada regla de negocio (MVP)
+ *   - restricciones del modelo de datos: obligatorios, unicidad, FK y qué
+ *     pasa al eliminar el registro referenciado (Base de datos)
+ *   - cada validación declarada en los parámetros de la API (API)
+ *   - la política de acceso de cada endpoint con roles o reglas (API)
+ *
+ *  FUNCIONALES (un caso de uso completo, como lo vive el usuario):
+ *   - el recorrido principal de punta a punta (MVP)
+ *   - cada caso borde con su comportamiento esperado (MVP)
+ *   - cada respuesta documentada de cada endpoint: éxito y errores (API)
+ *   - lo que cambia en cada pantalla según el rol (Frontend)
+ *
+ * La pestaña "Pruebas" de cada proyecto lo muestra y el documento de
+ * especificación lo incluye como Anexo F, para que la IA que implemente el
+ * producto escriba esas pruebas automatizadas.
+ */
+const { arr } = require('./util');
+
+const STATUS_SCENARIO = {
+  200: 'Solicitud válida',
+  201: 'Datos válidos: se crea el recurso',
+  202: 'Solicitud aceptada para procesarse',
+  204: 'Operación exitosa sin contenido',
+  400: 'Body o parámetros mal formados',
+  401: 'Sin sesión o con token inválido/expirado',
+  403: 'Usuario autenticado sin el rol o los permisos requeridos',
+  404: 'El recurso no existe (o el usuario no puede saber que existe)',
+  409: 'Conflicto con el estado actual del recurso',
+  422: 'Datos con formato correcto que no cumplen las validaciones',
+  429: 'Se superó el límite de solicitudes',
+  500: 'Error inesperado del servidor',
+  502: 'Falla de un servicio externo',
+  503: 'Servicio no disponible',
+};
+
+const ON_DELETE = {
+  CASCADE: (ref, e) => [`Eliminar un registro de "${ref}" que tiene registros en "${e}"`, `Se eliminan también sus registros de "${e}" (ON DELETE CASCADE)`],
+  RESTRICT: (ref, e) => [`Eliminar un registro de "${ref}" que tiene registros en "${e}"`, `Se rechaza: no se puede eliminar mientras tenga "${e}" asociados`],
+  'NO ACTION': (ref, e) => [`Eliminar un registro de "${ref}" que tiene registros en "${e}"`, `Se rechaza: no se puede eliminar mientras tenga "${e}" asociados`],
+  'SET NULL': (ref, e, a) => [`Eliminar un registro de "${ref}" referenciado desde "${e}"`, `"${e}.${a}" queda en NULL y el registro de "${e}" se conserva`],
+};
+
+function buildTestPlan(approved = {}) {
+  const mvp = approved.MVP?.data;
+  const db = approved.DATABASE?.data;
+  const api = approved.API?.data;
+  const fe = approved.FRONTEND?.data;
+  const unit = [];
+  const functional = [];
+  const u = (area, stage, scenario, expected) => unit.push({ area, stage, scenario, expected });
+  const f = (area, stage, scenario, expected) => functional.push({ area, stage, scenario, expected });
+
+  // ── Unitarias ──────────────────────────────────────────────────────────
+  arr(mvp?.requirements?.businessRules).forEach((r) =>
+    u('Reglas de negocio', 'MVP', r.description, 'Se cumple la regla; un intento de violarla se rechaza con un error claro y sin guardar cambios')
+  );
+
+  arr(db?.entities).forEach((e) => {
+    const area = `Modelo de datos · ${e.name}`;
+    const required = e.attributes.filter((a) => a.required && !a.primaryKey && a.default == null).map((a) => a.name);
+    if (required.length) {
+      u(area, 'DATABASE', `Crear un registro de "${e.name}" sin los campos obligatorios (${required.join(', ')})`, 'Se rechaza indicando cada campo obligatorio que falta');
+    }
+    e.attributes
+      .filter((a) => a.unique && !a.primaryKey)
+      .forEach((a) => u(area, 'DATABASE', `Crear dos registros de "${e.name}" con el mismo "${a.name}"`, 'El segundo se rechaza por unicidad (no se duplica)'));
+    arr(e.indexes)
+      .filter((i) => i.unique && i.columns.length > 1)
+      .forEach((i) => u(area, 'DATABASE', `Crear dos registros de "${e.name}" con la misma combinación (${i.columns.join(', ')})`, 'El segundo se rechaza por unicidad compuesta'));
+    e.attributes
+      .filter((a) => a.references)
+      .forEach((a) => {
+        u(area, 'DATABASE', `Crear un registro de "${e.name}" con "${a.name}" que no existe en "${a.references.entity}"`, 'Se rechaza por integridad referencial');
+        const rule = ON_DELETE[a.onDelete];
+        if (rule) {
+          const [scenario, expected] = rule(a.references.entity, e.name, a.name);
+          u(area, 'DATABASE', scenario, expected);
+        }
+      });
+  });
+
+  arr(api?.endpoints).forEach((e) => {
+    const route = `${e.method} ${api.baseUrl || ''}${e.path}`;
+    ['path', 'query', 'headers', 'body'].forEach((where) =>
+      arr(e.params?.[where])
+        .filter((p) => p.validation)
+        .forEach((p) =>
+          u(`Validaciones · ${route}`, 'API', `"${p.name}" (${p.type}${p.required ? ', obligatorio' : ''}): ${p.validation}`, 'Acepta los valores válidos y rechaza los inválidos con un mensaje que indica el campo')
+        )
+    );
+    if (e.roles.length || e.authorization) {
+      const who = [e.roles.length ? `roles ${e.roles.join(', ')}` : '', e.authorization].filter(Boolean).join('; ');
+      u('Autorización', 'API', `Política de acceso de ${route}: ${who}`, 'Devuelve "permitido" solo para quien cumple la regla y "denegado" para todos los demás');
+    }
+  });
+
+  // ── Funcionales ────────────────────────────────────────────────────────
+  if (arr(mvp?.mainFlow).length) {
+    const steps = mvp.mainFlow.map((s, i) => `${i + 1}) ${s.actor ? `${s.actor}: ` : ''}${s.action}`).join(' ');
+    f('Recorrido principal', 'MVP', `De punta a punta: ${steps}`, 'El usuario completa el recorrido y obtiene el valor principal; los datos quedan guardados');
+  }
+  arr(mvp?.edgeCases).forEach((c) => f('Casos borde', 'MVP', c.scenario, c.expectedBehavior || 'Comportamiento por definir'));
+
+  arr(api?.endpoints).forEach((e) => {
+    const route = `${e.method} ${api.baseUrl || ''}${e.path}`;
+    e.responses.forEach((r) => {
+      const scenario = r.status >= 400 ? STATUS_SCENARIO[r.status] || r.description : r.description || STATUS_SCENARIO[r.status] || 'Solicitud válida';
+      f(`API · ${route}`, 'API', scenario, `Responde ${r.status}${r.description ? `: ${r.description}` : ''}`);
+    });
+  });
+
+  arr(fe?.screens).forEach((s) =>
+    arr(s.roleVariants).forEach((v) =>
+      f(`Interfaz · ${s.name}`, 'FRONTEND', `Entrar a "${s.name}" como ${v.role}`, v.differences || 'Ve solo las acciones que le corresponden')
+    )
+  );
+
+  const number = (list, prefix) => list.map((t, i) => ({ id: `${prefix}-${String(i + 1).padStart(2, '0')}`, ...t }));
+  return {
+    unit: number(unit, 'TU'),
+    functional: number(functional, 'TF'),
+    basedOn: ['MVP', 'DATABASE', 'API', 'FRONTEND'].filter((k) => approved[k]),
+  };
+}
+
+const cell = (v) => String(v ?? '').replace(/\|/g, '/').replace(/\s*\n\s*/g, ' ').trim() || '—';
+
+function table(list) {
+  return ['| ID | Área | Escenario | Resultado esperado |', '|---|---|---|---|', ...list.map((t) => `| ${t.id} | ${cell(t.area)} | ${cell(t.scenario)} | ${cell(t.expected)} |`)].join('\n');
+}
+
+/** Markdown del plan (Anexo F de la especificación). */
+function testPlanMarkdown(plan) {
+  if (!plan.unit.length && !plan.functional.length) return '_Sin decisiones aprobadas suficientes para derivar pruebas._';
+  return [
+    'Cada fila debe quedar cubierta por al menos una prueba **automatizada**. Las pruebas unitarias verifican una pieza aislada de lógica (sin interfaz ni red); las funcionales recorren un caso de uso completo, incluyendo los escenarios de error.',
+    `### F.1 Pruebas unitarias (${plan.unit.length})`,
+    plan.unit.length ? table(plan.unit) : '_No hay reglas, restricciones ni validaciones aprobadas todavía._',
+    `### F.2 Pruebas funcionales (${plan.functional.length})`,
+    plan.functional.length ? table(plan.functional) : '_No hay recorrido, casos borde ni endpoints aprobados todavía._',
+  ].join('\n\n');
+}
+
+module.exports = { buildTestPlan, testPlanMarkdown, STATUS_SCENARIO };
