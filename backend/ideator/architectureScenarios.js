@@ -67,6 +67,8 @@ const SCENARIOS = [
   {
     id: 'MODULAR_MONOLITH_MULTICLIENT',
     name: 'Monolito modular multicliente con IA gestionada (escenario nuevo)',
+    // Nombre para los documentos: el patrón sin el proveedor de IA, que el equipo puede cambiar (p. ej. un modelo local)
+    docName: 'Monolito modular multicliente',
     summary:
       'Un solo backend desplegable dividido en módulos por dominio, que atiende a web y móvil con la misma API y delega la IA a un servicio gestionado.',
     database: 'PostgreSQL (un esquema por módulo) + almacenamiento de objetos para archivos',

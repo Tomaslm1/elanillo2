@@ -31,7 +31,7 @@ module.exports = {
   greeting:
     'Ahora la API. Con el modelo de datos aprobado puedo generar la especificación completa de endpoints (botón "Generar propuesta"). ¿Tienes alguna preferencia de autenticación o de cómo se van a conectar los clientes?',
   goal:
-    'Especificar la API REST a partir del modelo de datos aprobado: cada endpoint con método, ruta, operación, parámetros (ruta, query, headers, body) con validaciones, si requiere autenticación (401) y autorización por rol o membresía (403), y todas las respuestas con sus códigos de estado.',
+    'Especificar la API REST a partir del modelo de datos aprobado: cada endpoint con método, ruta, operación, parámetros (ruta, query, headers, body) con validaciones, si requiere autenticación (401) y autorización por rol o membresía (403), y todas las respuestas con sus códigos de estado. Para que nadie invente al implementar, cada endpoint deja escrito: los campos de la respuesta 2xx que no son columnas (nombre y significado); un código estable en cada error de negocio 4xx (ej.: 409 `archivo_duplicado`) con su cuerpo si devuelve datos; las cifras de cada 429 (intentos, ventana y por qué clave se cuentan); y el body siempre como objeto con nombres de campo, nunca un valor suelto. Escribe frases completas, sin abreviaturas ni estilo telegráfico, y cita las reglas de negocio por su código (RN…) en vez de reescribirlas.',
   generatable: true,
   METHODS,
   STATUS_CODES,

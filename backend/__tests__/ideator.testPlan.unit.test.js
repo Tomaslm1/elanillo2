@@ -84,19 +84,17 @@ describe('Plan de pruebas por proyecto', () => {
     expect(testPlanMarkdown(buildTestPlan({}))).toMatch(/Sin decisiones aprobadas/);
   });
 
-  test('en el documento final, lo derivado de otros anexos se resume en reglas de cobertura con su cantidad', () => {
+  test('en el documento final, lo derivado de otros anexos se resume en reglas de cobertura sin cantidades', () => {
     const plan = buildTestPlan(approve(ALL));
     const md = testPlanMarkdown(plan, { compact: true });
     const all = [...plan.unit, ...plan.functional];
     const edge = all.filter((t) => t.area === 'Casos borde');
     const derived = all.filter((t) => t.area !== 'Casos borde');
     expect(derived.length).toBeGreaterThan(0);
-    expect(md).toMatch(/### F.1 Reglas de cobertura/);
-    // Reglas, autorización y validaciones piden dos casos por elemento (el que cumple y el que se rechaza)
-    const twice = (t) => t.area === 'Reglas de negocio' || t.area === 'Autorización' || t.area.startsWith('Validaciones');
-    const expected = derived.reduce((n, t) => n + (twice(t) ? 2 : 1), 0);
-    expect(md).toContain(`(${expected} pruebas)`);
-    expect(md).toContain(`| Reglas de negocio | Unitaria | Por cada regla RN del Anexo J.3: un caso que la cumple y uno que intenta violarla; la violación se rechaza con un error claro y sin guardar cambios. | ${2 * derived.filter((t) => t.area === 'Reglas de negocio').length} |`);
+    expect(md).toMatch(/### F.1 Reglas de cobertura\n/);
+    // Sin totales fijos que queden desactualizados
+    expect(md).not.toMatch(/\d+ pruebas\)/);
+    expect(md).toContain('| Reglas de negocio | Unitaria | Por cada regla RN del Anexo J.3: un caso que la cumple y uno que intenta violarla; la violación se rechaza con un error claro y sin guardar cambios. |');
     // No promete "todo automatizado" sin decir qué pasa con lo que exige un dispositivo o proveedor real
     expect(md).toMatch(/evidencia manual registrada/);
     // Sin IDs internos que se salten ni referencias a la interfaz de Ideator
@@ -105,5 +103,21 @@ describe('Plan de pruebas por proyecto', () => {
     expect(md).toMatch(new RegExp(`### F.2 Casos borde \\(${edge.length}\\)`));
     edge.forEach((t) => expect(md).toContain(t.expected));
     expect(md.length).toBeLessThan(testPlanMarkdown(plan).length);
+  });
+
+  test('la regla del modelo de datos nombra solo los ON DELETE que usa el esquema', () => {
+    const plan = buildTestPlan(approve(ALL));
+    const md = testPlanMarkdown(plan, { compact: true, onDelete: ['RESTRICT', 'RESTRICT'] });
+    expect(md).toMatch(/RESTRICT rechaza el borrado/);
+    expect(md).not.toMatch(/CASCADE|SET NULL/);
+    expect(testPlanMarkdown(plan, { compact: true, onDelete: [] })).not.toMatch(/ON DELETE/);
+  });
+
+  test('los casos borde fuera de esta entrega se nombran en una línea, sin detallarlos', () => {
+    const plan = buildTestPlan(approve(ALL));
+    plan.functional.push({ area: 'Casos borde', scenario: 'CB99 · Fuera del MVP: síntoma con IA caída', expected: 'No aplica' });
+    const md = testPlanMarkdown(plan, { compact: true });
+    expect(md).not.toContain('| CB99 |');
+    expect(md).toMatch(/\*\*Fuera de esta entrega\*\* \(no se implementan ni se prueban\):\n- \*\*CB99\*\* síntoma con IA caída/);
   });
 });

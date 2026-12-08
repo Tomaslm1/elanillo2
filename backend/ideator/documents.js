@@ -37,6 +37,20 @@ function implementerNotes(kind, approved = {}) {
 
 const TITLES = { SPECIFICATION: 'Especificación del producto', ARCHITECTURE: 'Arquitectura definitiva' };
 
+/** Nombre del patrón en el entregable: sin etiquetas del catálogo ("escenario nuevo") ni proveedores que el equipo pudo cambiar. */
+const patternName = (sc) => sc.docName || sc.name.replace(/\s*\(escenario nuevo\)/i, '');
+
+/** Lo que el MVP deja fuera de esta entrega (funcionalidades WONT): sus casos de uso y criterios se nombran, no se detallan. */
+function outOfScope(mvp, list) {
+  const wont = new Set((mvp.features || []).filter((f) => f.priority === 'WONT').map((f) => f.id));
+  const out = (x) => wont.has(x.featureId);
+  return { inside: (list || []).filter((x) => !out(x)), outside: (list || []).filter(out) };
+}
+const outLine = (items) =>
+  items.length
+    ? `\n\n**Fuera de esta entrega** (no se implementan ni se prueban):\n${items.map((x) => `- **${x.code || '—'}** ${cell(String(x.name || x.criterion || '').replace(/^\s*fuera (?:del mvp|de esta entrega)[^:]*:\s*/i, ''))}`).join('\n')}`
+    : '';
+
 /**
  * Los pasos del recorrido se citan como R01, R02… (su posición en el Anexo
  * J.0). La IA del MVP a veces los nombra P01, P02…, que choca con otros
@@ -84,7 +98,7 @@ function namingRule(api) {
     const col = ex.replace(/([a-z0-9])([A-Z]+)/g, (_, a, b) => `${a}_${b.toLowerCase()}`);
     return `Nombres en el JSON: **camelCase** (como \`${ex}\`); las columnas del Anexo A están en snake_case y se mapean 1:1 (\`${col}\` ↔ \`${ex}\`). \`204\` no lleva cuerpo.`;
   }
-  return 'Nombres en el JSON: los mismos de las columnas del Anexo A (snake_case). `204` no lleva cuerpo.';
+  return 'Nombres en el JSON: un campo que corresponde a una columna del Anexo A usa el mismo nombre (snake_case); los campos propios de la respuesta (identificadores con otro nombre, contadores, acciones permitidas) se definen en cada endpoint. `204` no lleva cuerpo.';
 }
 
 /**
@@ -153,7 +167,8 @@ const cell = (s) => String(s || '').replace(/\|/g, '/').replace(/\n+/g, ' ');
 
 function useCasesAppendix(mvp) {
   const featName = (id) => mvp.features.find((f) => f.id === id)?.name;
-  return (mvp.useCases || [])
+  const { inside, outside } = outOfScope(mvp, mvp.useCases);
+  return inside
     .map((u) =>
       [
         `#### ${u.code ? `${u.code} — ` : ''}${u.name}`,
@@ -165,16 +180,17 @@ function useCasesAppendix(mvp) {
         .filter(Boolean)
         .join('\n')
     )
-    .join('\n\n');
+    .join('\n\n') + outLine(outside);
 }
 
 function acceptanceAppendix(mvp) {
   const featName = (id) => mvp.features.find((f) => f.id === id)?.name || 'General';
+  const { inside, outside } = outOfScope(mvp, mvp.acceptanceCriteria);
   return [
     '| Código | Funcionalidad | Qué se verifica | Resultado esperado |',
     '|---|---|---|---|',
-    ...(mvp.acceptanceCriteria || []).map((c) => `| ${cell(c.code) || '—'} | ${cell(featName(c.featureId))} | ${cell(c.criterion)} | ${cell(c.expected)} |`),
-  ].join('\n');
+    ...inside.map((c) => `| ${cell(c.code) || '—'} | ${cell(featName(c.featureId))} | ${cell(c.criterion)} | ${cell(c.expected)} |`),
+  ].join('\n') + outLine(outside);
 }
 
 /** Texto APROBADO de funcionalidades, requisitos, reglas e integraciones, con sus códigos (el cuerpo lo resume y remite aquí). */
@@ -260,7 +276,7 @@ function appendix(kind, approved, openIssues) {
       '## Anexo E — Supuestos asumidos durante la definición',
       assumptionsMarkdown(approved, STAGES),
       '## Anexo F — Pruebas',
-      testPlanMarkdown(buildTestPlan(approved), { compact: true }),
+      testPlanMarkdown(buildTestPlan(approved), { compact: true, onDelete: db?.entities?.flatMap((e) => e.attributes.filter((a) => a.references).map((a) => a.onDelete || 'RESTRICT')) }),
       '## Anexo G — Casos de uso',
       mvp?.useCases?.length ? useCasesAppendix(mvp) : '_Sin casos de uso aprobados._',
       '## Anexo H — Criterios de aceptación',
@@ -275,19 +291,19 @@ function appendix(kind, approved, openIssues) {
   const sc = SCENARIOS.find((s) => s.id === arch?.selectedId);
   const extra = (openIssues || []).some((i) => i?.fixes?.length) ? ', más lo que agreguen las decisiones complementarias del Anexo I' : '';
   return [
-    '## Anexo A — Arquitectura elegida',
+    '## Anexo K — Arquitectura elegida',
     sc
-      ? `Patrón de partida elegido: **${sc.name}**. Es el patrón general; las tecnologías y proveedores concretos (incluido dónde corre cada servicio externo) son los de las secciones 3 a 7 y los anexos de este documento, y mandan sobre el nombre del patrón${api ? `. La API vive bajo \`${api.baseUrl}\`` : ''}.`
+      ? `Patrón de partida elegido: **${patternName(sc)}**. Es el patrón general; las tecnologías y proveedores concretos (incluido dónde corre cada servicio externo) son los de las secciones 3 a 7 y los anexos de este documento, y mandan sobre el nombre del patrón${api ? `. La API vive bajo \`${api.baseUrl}\`` : ''}.`
       : '_Sin escenario seleccionado._',
-    '## Anexo B — Variables de entorno',
+    '## Anexo L — Variables de entorno',
     arch?.operations.envVars.length
       ? `| Variable | Descripción |\n|---|---|\n${arch.operations.envVars.map((v) => `| \`${v.name}\` | ${v.description} |`).join('\n')}`
       : '_No definidas._',
-    '## Anexo B.1 — Autenticación y operación (texto aprobado)',
+    '## Anexo M — Autenticación y operación (texto aprobado)',
     arch ? operationsAppendix(arch) : '_Sin arquitectura aprobada._',
-    '## Anexo C — Capacidades del sistema',
+    '## Anexo N — Capacidades del sistema',
     arch ? capabilitiesAppendix(arch) : '_Sin arquitectura aprobada._',
-    '## Anexo D — Contratos que viven en la Especificación del producto',
+    '## Anexo O — Contratos que viven en la Especificación del producto',
     [
       'Para que exista **una sola fuente de verdad**, estos contratos no se repiten aquí; están en la Especificación del producto, que se entrega junto con este documento:',
       `- **Esquema SQL completo** (tablas, columnas, claves, índices, ON DELETE): Anexo A${db ? ` — ${db.entities.length} tablas: ${db.entities.map((e) => `\`${e.name}\``).join(', ')}${extra}.` : '.'}`,
@@ -332,11 +348,11 @@ function buildDocumentMessages(kind, project, approvedRaw) {
 ## 3. Base de datos (motor, versión, extensiones, migraciones; el esquema está en la Especificación, Anexo A)
 ## 4. Backend (lenguaje, framework, versiones y estructura de módulos)
 ## 5. Frontend (web y móvil si aplica: framework, versiones, cómo consume la API)
-## 6. Autenticación, sesión y autorización (el flujo paso a paso; la decisión literal está en el Anexo B.1)
-## 7. Archivos, tareas de fondo, notificaciones, IA/servicios externos y documentos (cómo se implementa cada capacidad del Anexo C, sin repetir su texto)
+## 6. Autenticación, sesión y autorización (el flujo paso a paso; la decisión literal está en el Anexo M)
+## 7. Archivos, tareas de fondo, notificaciones, IA/servicios externos y documentos (cómo se implementa cada capacidad del Anexo N, sin repetir su texto)
 ## 8. Concurrencia, versiones e idempotencia
 ## 9. Protección de datos y seguridad
-## 10. Despliegue, ambientes y variables (cómo se construye y despliega; la lista de variables está en el Anexo B)
+## 10. Despliegue, ambientes y variables (cómo se construye y despliega; la lista de variables está en el Anexo L)
 ## 11. Observabilidad (logs, métricas, alertas)
 ## 12. Pruebas automatizadas y CI (frameworks, cómo se corren, qué corre en cada push)
 ## 13. Riesgos técnicos
@@ -345,15 +361,15 @@ function buildDocumentMessages(kind, project, approvedRaw) {
   return [
     {
       role: 'system',
-      content: `Eres un arquitecto de software que redacta documentación técnica en español. Escribe un documento Markdown AUTOCONTENIDO: quien lo lea (incluida una IA sin acceso a conversaciones previas) debe poder implementar el producto solo con este documento. Usa exclusivamente las decisiones aprobadas que se entregan; no inventes funcionalidades (la única excepción son los datos de prueba, que puedes tomar del documento base del cliente si existe). Si una sección no tiene decisiones aprobadas que la respalden, dilo en una línea ("No definido en las etapas aprobadas") en vez de rellenarla. Sé concreto (nombres de tablas, rutas, roles reales). Prefiere precisión a extensión: cada sección debe contener decisiones verificables, no relleno. Cuando una decisión venga de un supuesto (campo "assumptions"), dilo explícitamente.
+      content: `Eres un arquitecto de software que redacta documentación técnica en español. Escribe un documento Markdown AUTOCONTENIDO: quien lo lea (incluida una IA sin acceso a conversaciones previas) debe poder implementar el producto solo con este documento. Usa exclusivamente las decisiones aprobadas que se entregan; no inventes funcionalidades (la única excepción son los datos de prueba, que puedes tomar del documento base del cliente si existe). Si una sección no tiene decisiones aprobadas que la respalden, dilo en una línea ("No definido en las etapas aprobadas") en vez de rellenarla. Sé concreto (nombres de tablas, rutas, roles reales). Prefiere precisión a extensión: cada sección debe contener decisiones verificables, no relleno. Cita un supuesto (S01, ARQ-S03…) solo si SU texto contiene esa misma decisión; si la decisión viene de otro campo aprobado, no se la atribuyas a un supuesto.
 REGLAS DEL ENTREGABLE (la IA que implementa SOLO recibe estos dos documentos):
 - No cites secciones del documento base ("§", "§§8.2", "documento base") ni menciones etapas, conversaciones o la herramienta con que se definió: escribe directamente el contenido de la decisión.
 - Usa exactamente los nombres de tablas, columnas, rutas, roles y códigos (RN, API, CU, CA...) de los datos aprobados; no inventes abreviaturas ni alias de rutas.${api ? `\n- La API vive bajo \`${api.baseUrl}\`: no propongas otro prefijo ni versión (nada de "/v1" si no está aprobado).` : ''}
 - Todo código que cites (RNF, datos de prueba, usuarios de prueba…) debe quedar DEFINIDO dentro de este documento: si no está en los datos aprobados, transcribe su contenido desde el documento base en la sección que corresponda; nunca dejes un código sin definir.
 - UNA SOLA VERSIÓN DE CADA DECISIÓN: los anexos (que agrega el sistema) traen el texto aprobado literal de reglas, requisitos, endpoints, pantallas, SQL, supuestos y capacidades. En el cuerpo NO los copies ni los parafrasees: explica cómo encajan, por qué, y cita el código (RN19, API33, UI04). Una regla escrita dos veces termina diciendo dos cosas distintas.
-- Sé breve: el cuerpo completo debe caber en unos ${kind === 'SPECIFICATION' ? '16.000' : '14.000'} caracteres. Lo que sobra es ruido para quien implementa. Si una sección queda cubierta por un anexo, escribe solo lo que el anexo NO dice (cómo encaja, qué conflicto resuelve, qué orden seguir) en 2 a 5 líneas y remite; nunca la resumas.${kind === 'ARCHITECTURE' ? '\n- NO repitas la Especificación del producto (problema, usuarios, reglas, endpoints, pantallas, casos borde, datos de prueba, criterios): cita sus códigos. Cada dato fijo (versiones, plazos, matrices) se escribe UNA sola vez en este documento, en la sección que le corresponde; en las demás se cita.' : ''}
+- Sé breve: el cuerpo completo debe caber en unos ${kind === 'SPECIFICATION' ? '12.000' : '9.000'} caracteres. Lo que sobra es ruido para quien implementa. Si una sección queda cubierta por un anexo, escribe solo lo que el anexo NO dice (cómo encaja, qué conflicto resuelve, qué orden seguir) en 2 a 5 líneas y remite; nunca la resumas.${kind === 'ARCHITECTURE' ? '\n- NO repitas la Especificación del producto (problema, usuarios, reglas, endpoints, pantallas, casos borde, datos de prueba, criterios): cita sus códigos. Cada dato fijo (versiones, plazos, matrices) se escribe UNA sola vez en este documento, en la sección que le corresponde; en las demás se cita.\n- NO repitas tus propios anexos: el Anexo M ya trae identidad, sesión, permisos, Docker, despliegue, ambientes y observabilidad, y el Anexo N cada capacidad (archivos, tareas, avisos, IA, documentos). Las secciones 6, 7, 10 y 11 dicen solo CÓMO se implementa (componentes, librerías, quién llama a quién, en qué orden) y remiten al anexo; nunca vuelven a enunciar la decisión, sus plazos ni sus cifras.' : '\n- Las secciones 7 a 15 tienen como máximo un párrafo de 4 líneas cada una: cómo encajan las piezas y qué conflicto resuelven, citando códigos. El detalle vive en los anexos.'}
 - Los pasos del recorrido principal se citan como R01, R02… (Anexo J.0).
-- Si dos datos aprobados no calzan, quédate con el más específico y dilo en una línea en "Riesgos técnicos"; no dejes las dos versiones.${sc ? `\nArquitectura seleccionada: ${sc.name}. Es solo el patrón general: las tecnologías, proveedores y despliegue concretos salen de las decisiones aprobadas (ARCHITECTURE: auth, operations, capabilities, compatibility, assumptions); no agregues tecnologías que no estén aprobadas.` : ''}
+- Si dos datos aprobados no calzan, quédate con el más específico y dilo en una línea en "Riesgos técnicos"; no dejes las dos versiones.${sc ? `\nArquitectura seleccionada: ${patternName(sc)}. Es solo el patrón general: las tecnologías, proveedores y despliegue concretos salen de las decisiones aprobadas (ARCHITECTURE: auth, operations, capabilities, compatibility, assumptions); no agregues tecnologías que no estén aprobadas.` : ''}
 Devuelve SOLO el Markdown con esta estructura (los anexos con SQL y tablas completas los agrega el sistema después, no los repitas):
 ${structure}`,
     },
@@ -391,13 +407,13 @@ function stripSourceRefs(md) {
 /** Nombres de campos internos de las etapas que a veces se filtran al texto aprobado. */
 const INTERNAL_FIELD = /\b(operations|capabilities|auth|requirements)\.([A-Za-z]+)\b/g;
 const INTERNAL_LABELS = {
-  'operations.deployment': 'el procedimiento de despliegue (Arquitectura, Anexo B.1)',
-  'operations.docker': 'la configuración Docker (Arquitectura, Anexo B.1)',
-  'operations.envVars': 'las variables de entorno (Arquitectura, Anexo B)',
-  'operations.environments': 'los ambientes (Arquitectura, Anexo B.1)',
-  'operations.observability': 'la observabilidad (Arquitectura, Anexo B.1)',
-  auth: 'la autenticación (Arquitectura, Anexo B.1)',
-  capabilities: 'las capacidades del sistema (Arquitectura, Anexo C)',
+  'operations.deployment': 'el procedimiento de despliegue (Arquitectura, Anexo M)',
+  'operations.docker': 'la configuración Docker (Arquitectura, Anexo M)',
+  'operations.envVars': 'las variables de entorno (Arquitectura, Anexo L)',
+  'operations.environments': 'los ambientes (Arquitectura, Anexo M)',
+  'operations.observability': 'la observabilidad (Arquitectura, Anexo M)',
+  auth: 'la autenticación (Arquitectura, Anexo M)',
+  capabilities: 'las capacidades del sistema (Arquitectura, Anexo N)',
   requirements: 'los requisitos (Especificación, Anexo J)',
 };
 

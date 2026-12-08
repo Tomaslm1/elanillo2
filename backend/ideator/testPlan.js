@@ -31,7 +31,7 @@ const { arr, code } = require('./util');
  * cada parte.
  */
 const EVIDENCE_RULE =
-  'Cuando un criterio exige un dispositivo o un proveedor real (por ejemplo, la entrega de una notificación en un teléfono físico o la precisión de la IA con sus documentos de prueba), la prueba automatizada verifica el comportamiento de la aplicación con un doble del proveedor y la parte real se demuestra con una **evidencia manual registrada**; ninguna prueba automatizada depende del proveedor real para pasar.';
+  'Cuando un criterio exige un dispositivo, un proveedor o una condición real del entorno (por ejemplo, la entrega de una notificación en un teléfono físico, la precisión de la IA con sus documentos de prueba, el reinicio de un proceso o una red degradada), la prueba automatizada verifica el comportamiento de la aplicación con un doble o una simulación, y la parte real se demuestra con una **evidencia manual registrada**; ninguna prueba automatizada depende del proveedor o del entorno real para pasar.';
 
 const STATUS_SCENARIO = {
   200: 'Solicitud válida',
@@ -154,39 +154,59 @@ function table(list) {
  * cientos de filas mecánicas, y deja visibles las pruebas que sí aportan
  * información propia (reglas de negocio, autorización, casos borde, interfaz).
  */
+/** Qué hace cada ON DELETE, solo para las acciones que el esquema realmente usa (si no, la regla promete casos que no existen). */
+const ON_DELETE_EFFECT = { CASCADE: 'CASCADE borra los registros dependientes', RESTRICT: 'RESTRICT rechaza el borrado', 'NO ACTION': 'NO ACTION rechaza el borrado', 'SET NULL': 'SET NULL deja la columna en NULL' };
+function onDeleteText(actions) {
+  const used = [...new Set(actions || [])].filter((a) => ON_DELETE_EFFECT[a]);
+  if (actions && !used.length) return '';
+  const list = used.length ? used : Object.keys(ON_DELETE_EFFECT);
+  return ` y por cada ON DELETE (${list.map((a) => ON_DELETE_EFFECT[a]).join('; ')})`;
+}
+
+/** Lo que el propio MVP marca fuera de esta entrega no se prueba: se nombra en una línea en vez de describirlo. */
+const OUT_OF_SCOPE = /^\s*fuera (?:del mvp|de esta entrega)\b/i;
+
 const DERIVED = [
-  { match: (t) => t.area === 'Reglas de negocio', per: 2, area: 'Reglas de negocio', kind: 'Unitaria', rule: 'Por cada regla RN del Anexo J.3: un caso que la cumple y uno que intenta violarla; la violación se rechaza con un error claro y sin guardar cambios.' },
-  { match: (t) => t.area === 'Autorización', per: 2, area: 'Autorización', kind: 'Unitaria', rule: 'Por cada endpoint del Anexo C con roles o regla de autorización: la política devuelve "permitido" solo para quien la cumple y "denegado" para todos los demás (incluido otro usuario sin acceso al recurso).' },
-  { match: (t) => t.area.startsWith('Modelo de datos'), area: 'Modelo de datos', kind: 'Unitaria', rule: 'Por cada tabla del Anexo A: una prueba por columna NOT NULL sin default (rechaza el registro sin ella), por cada UNIQUE simple o compuesto (rechaza el duplicado), por cada FK (rechaza la referencia inexistente) y por cada ON DELETE (CASCADE borra, RESTRICT/NO ACTION rechaza, SET NULL deja la columna en NULL). Además, una prueba por cada regla obligatoria escrita en el comentario de la tabla.' },
-  { match: (t) => t.area.startsWith('Validaciones'), per: 2, area: 'Validaciones de entrada', kind: 'Unitaria', rule: 'Por cada parámetro del Anexo C que tiene "Validación": un valor válido se acepta y uno inválido se rechaza con un mensaje que nombra el campo.' },
+  { match: (t) => t.area === 'Reglas de negocio', area: 'Reglas de negocio', kind: 'Unitaria', rule: 'Por cada regla RN del Anexo J.3: un caso que la cumple y uno que intenta violarla; la violación se rechaza con un error claro y sin guardar cambios.' },
+  { match: (t) => t.area === 'Autorización', area: 'Autorización', kind: 'Unitaria', rule: 'Por cada endpoint del Anexo C con roles o regla de autorización: la política devuelve "permitido" solo para quien la cumple y "denegado" para todos los demás (incluido otro usuario sin acceso al recurso).' },
+  { match: (t) => t.area.startsWith('Modelo de datos'), area: 'Modelo de datos', kind: 'Unitaria', rule: (o) => `Por cada tabla del Anexo A: una prueba por columna NOT NULL sin default (rechaza el registro sin ella), por cada UNIQUE simple o compuesto (rechaza el duplicado), por cada FK (rechaza la referencia inexistente)${onDeleteText(o.onDelete)}. Además, una prueba por cada regla escrita en el comentario de la tabla.` },
+  { match: (t) => t.area.startsWith('Validaciones'), area: 'Validaciones de entrada', kind: 'Unitaria', rule: 'Por cada parámetro del Anexo C que tiene "Validación": un valor válido se acepta y uno inválido se rechaza con un mensaje que nombra el campo.' },
   { match: (t) => t.area.startsWith('API ·'), area: 'Respuestas de la API', kind: 'Funcional', rule: 'Por cada endpoint del Anexo C: una prueba por cada código de respuesta documentado, provocando la condición que lo produce (éxito, datos inválidos con el código que documente ese endpoint, 401 sin sesión, 403 sin permiso, 404 inexistente o ajeno, 409 conflicto de estado).' },
   { match: (t) => t.area === 'Recorrido principal', area: 'Recorrido principal', kind: 'Funcional', rule: 'El recorrido del Anexo J.0 completo, de punta a punta, con los datos de prueba de la especificación: el usuario obtiene el valor principal y los datos quedan guardados.' },
   { match: (t) => t.area.startsWith('Interfaz ·'), area: 'Interfaz por rol', kind: 'Funcional', rule: 'Por cada pantalla del Anexo D con "Diferencias por rol": entrar con cada rol y comprobar que ve y puede hacer exactamente lo que indica esa línea.' },
 ];
 
 /** Markdown del plan (Anexo F de la especificación). compact: cobertura por regla para lo derivado de otros anexos. */
-function testPlanMarkdown(plan, { compact = false } = {}) {
+function testPlanMarkdown(plan, { compact = false, onDelete } = {}) {
   if (!plan.unit.length && !plan.functional.length) return '_Sin decisiones aprobadas suficientes para derivar pruebas._';
   if (compact) {
     const all = [...plan.unit, ...plan.functional];
     const derived = (t) => DERIVED.some((d) => d.match(t));
     const rest = all.filter((t) => !derived(t));
-    // "per": cuántas pruebas pide la regla por cada elemento (p. ej. "un caso que la cumple y uno que la viola" = 2)
-    const coverage = DERIVED.map((d) => ({ ...d, count: all.filter(d.match).length * (d.per || 1) })).filter((d) => d.count);
-    const edge = rest.filter((t) => t.area === 'Casos borde');
+    // Sin cantidades: la regla ya dice qué probar por cada elemento, y un total fijo queda desactualizado con cualquier cambio
+    const coverage = DERIVED.filter((d) => all.some(d.match));
+    const ruleText = (d) => (typeof d.rule === 'function' ? d.rule({ onDelete }) : d.rule);
+    const split = (t) => String(t.scenario).match(/^([A-Z][A-Z0-9-]*\d[A-Z0-9-]*|[A-Z]+(?:-[A-Z]+)+) · ([\s\S]*)$/);
+    const edgeAll = rest.filter((t) => t.area === 'Casos borde');
+    const isOut = (t) => OUT_OF_SCOPE.test(split(t)?.[2] ?? t.scenario);
+    const edge = edgeAll.filter((t) => !isOut(t));
+    const edgeOut = edgeAll.filter(isOut);
     const other = rest.filter((t) => t.area !== 'Casos borde');
     const edgeRow = (t) => {
-      const m = String(t.scenario).match(/^([A-Z][A-Z0-9-]*\d[A-Z0-9-]*|[A-Z]+(?:-[A-Z]+)+) · ([\s\S]*)$/);
+      const m = split(t);
       return `| ${m ? m[1] : '—'} | ${cell(m ? m[2] : t.scenario)} | ${cell(t.expected)} |`;
     };
     return [
       `Todo lo que está dentro del MVP debe quedar cubierto por pruebas **automatizadas** (las unitarias verifican lógica aislada; las funcionales recorren el caso completo, incluidos los errores). Lo marcado como diferido o fuera de esta entrega no se prueba. ${EVIDENCE_RULE}`,
-      `### F.1 Reglas de cobertura (${coverage.reduce((n, d) => n + d.count, 0)} pruebas)`,
+      '### F.1 Reglas de cobertura',
       coverage.length
-        ? ['| Área | Tipo | Qué probar | Pruebas |', '|---|---|---|---|', ...coverage.map((d) => `| ${d.area} | ${d.kind} | ${cell(d.rule)} | ${d.count} |`)].join('\n')
+        ? ['| Área | Tipo | Qué probar |', '|---|---|---|', ...coverage.map((d) => `| ${d.area} | ${d.kind} | ${cell(ruleText(d))} |`)].join('\n')
         : '_Sin contratos aprobados todavía._',
       `### F.2 Casos borde (${edge.length})`,
       edge.length ? ['| Código | Escenario | Comportamiento esperado |', '|---|---|---|', ...edge.map(edgeRow)].join('\n') : '_Sin casos borde aprobados._',
+      ...(edgeOut.length
+        ? [`**Fuera de esta entrega** (no se implementan ni se prueban):\n${edgeOut.map((t) => { const m = split(t); return `- **${m ? m[1] : '—'}** ${cell(String(m ? m[2] : t.scenario).replace(OUT_OF_SCOPE, '').replace(/^[^:]*:\s*/, ''))}`; }).join('\n')}`]
+        : []),
       ...(other.length ? [`### F.3 Otras pruebas (${other.length})`, table(other)] : []),
     ].join('\n\n');
   }
