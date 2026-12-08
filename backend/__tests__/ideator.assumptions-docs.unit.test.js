@@ -145,15 +145,30 @@ describe('Documentos finales: partes determinísticas', () => {
   test('el cuerpo es breve y la arquitectura no repite la especificación', () => {
     const [spec] = documents.buildDocumentMessages('SPECIFICATION', { name: 'P' }, approved);
     const [arch] = documents.buildDocumentMessages('ARCHITECTURE', { name: 'P' }, approved);
-    expect(spec.content).toMatch(/unos 12\.000 caracteres/);
-    expect(arch.content).toMatch(/unos 9\.000 caracteres/);
+    expect(spec.content).toMatch(/unos 8\.000 caracteres/);
+    expect(arch.content).toMatch(/unos 6\.000 caracteres/);
     expect(arch.content).toMatch(/NO repitas la Especificación del producto/);
     expect(spec.content).not.toMatch(/NO repitas la Especificación del producto/);
     // La arquitectura tampoco repite sus propios anexos, y la especificación acota las secciones que remiten a anexos
     expect(arch.content).toMatch(/NO repitas tus propios anexos/);
-    expect(spec.content).toMatch(/secciones 7 a 15 tienen como máximo un párrafo/);
+    expect(spec.content).toMatch(/El cuerpo NO tiene secciones para casos de uso/);
+    // Sin secciones que solo remiten a un anexo: esos temas van en el mapa fijo
+    expect(spec.content).not.toMatch(/## \d+\. (Casos de uso|Requisitos y reglas|Integraciones|Casos borde|Modelo de datos|Servicios \/ API|Interfaz|Criterios de aceptación)/);
+    expect(arch.content).not.toMatch(/## \d+\. (Autenticación, sesión|Archivos, tareas|Despliegue, ambientes|Observabilidad)/);
+    expect(arch.content).toMatch(/## 10\. Pasos para levantar/);
     // Un supuesto solo se cita si contiene la decisión
     expect(spec.content).toMatch(/Cita un supuesto[^.]*solo si SU texto contiene esa misma decisión/);
+  });
+
+  test('el formato de error por defecto no se agrega si la API aprobada ya define el suyo (en cualquier parte)', () => {
+    const plain = documents.assemble('SPECIFICATION', '# X', approved);
+    expect(plain).toContain('IDENTIFICADOR_ESTABLE');
+    const api = JSON.parse(JSON.stringify(approved.API));
+    api.data.assumptions = [...(api.data.assumptions || []), { id: 'API-S02', text: 'Un error devuelve un objeto con codigo, mensaje y detalles.', confirmed: true }];
+    expect(documents.assemble('SPECIFICATION', '# X', { ...approved, API: api })).not.toContain('IDENTIFICADOR_ESTABLE');
+    const api2 = JSON.parse(JSON.stringify(approved.API));
+    api2.data.endpoints[0].description = `${api2.data.endpoints[0].description || ''} Si falla devuelve {"codigo":"x","mensaje":"y"}.`;
+    expect(documents.assemble('SPECIFICATION', '# X', { ...approved, API: api2 })).not.toContain('IDENTIFICADOR_ESTABLE');
   });
 
   test('las instrucciones fijan la ruta base aprobada de la API en ambos documentos', () => {
@@ -172,7 +187,16 @@ describe('Documentos finales: partes determinísticas', () => {
     expect(arch).not.toMatch(/\| Ambientes \|  \|/);
     expect(arch).toMatch(/## Anexo M — Autenticación y operación[\s\S]*\| Sesión \/ token \| JWT corto \+ refresh \|/);
     const [sys] = documents.buildDocumentMessages('SPECIFICATION', { name: 'P' }, approved);
-    expect(sys.content).toMatch(/8\. Requisitos y reglas de negocio .*Anexo J: no lo copies/);
+    expect(spec).toMatch(/## Dónde está cada cosa[\s\S]*\| Requisitos funcionales y reglas de negocio \| Anexos J\.2 y J\.3 \|/);
+    expect(spec.match(/## Dónde está cada cosa/g)).toHaveLength(1);
+    expect(spec.indexOf('## Dónde está cada cosa')).toBeLessThan(spec.indexOf('## Anexo A'));
+    // Requisitos no funcionales: sección propia solo si el MVP no los trae (si los trae, Anexo J.5)
+    expect(sys.content).toMatch(/Requisitos no funcionales \(transcribe/);
+    const mvp = JSON.parse(JSON.stringify(approved.MVP));
+    mvp.data.requirements = { ...(mvp.data.requirements || {}), nonFunctional: [{ id: 'RNF01', category: 'rendimiento', description: 'Responde rápido', metric: 'p95 < 2 s' }] };
+    const [withNfr] = documents.buildDocumentMessages('SPECIFICATION', { name: 'P' }, { ...approved, MVP: mvp });
+    expect(withNfr.content).not.toMatch(/Requisitos no funcionales \(transcribe/);
+    expect(documents.assemble('SPECIFICATION', '# X', { ...approved, MVP: mvp })).toMatch(/\| Requisitos no funcionales \| Anexo J\.5 \|/);
   });
 
   test('el SQL lleva la descripción aprobada de cada tabla, los valores de cada ENUM y fechas con zona horaria', () => {
@@ -294,7 +318,8 @@ describe('Documentos finales: partes determinísticas', () => {
     expect(withOpen).toMatch(/## Anexo I — Decisiones complementarias[\s\S]*1\. Agregar el id del tratamiento[\s\S]*Decisión a implementar[\s\S]*\*\*API:\*\* Incluir tratamiento_id/);
     expect(spec).toMatch(/no dejó vacíos por cerrar/);
     const messages = documents.buildDocumentMessages('ARCHITECTURE', { name: 'P' }, approved);
-    expect(messages[0].content).toMatch(/tareas de fondo, notificaciones/);
+    expect(messages[0].content).toMatch(/archivos, tareas de fondo, avisos, IA y documentos, en el Anexo N/);
+    expect(arch).toMatch(/## Dónde está cada cosa[\s\S]*\| Archivos, tareas de fondo, avisos, IA y documentos \| Anexo N \|/);
     expect(documents.buildDocumentMessages('SPECIFICATION', { name: 'P' }, approved)[0].content).toMatch(/Datos de prueba/);
   });
 
