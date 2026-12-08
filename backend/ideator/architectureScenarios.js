@@ -72,7 +72,7 @@ const SCENARIOS = [
     database: 'PostgreSQL (un esquema por módulo) + almacenamiento de objetos para archivos',
     backend: 'Node.js + Express/NestJS modular en un contenedor Docker (Azure App Service / Container Apps)',
     frontend: 'React + Vite (web) y React Native / Expo (móvil) compartiendo el cliente de la API',
-    communication: 'API REST única versionada (/api/v1) para ambos clientes; servicio de IA vía HTTPS (Azure OpenAI)',
+    communication: 'Una sola API REST para ambos clientes; servicios externos (por ejemplo, IA gestionada) vía HTTPS',
     dbKind: 'relational',
     apiStyle: 'REST',
     clients: ['web', 'mobile'],
