@@ -43,7 +43,7 @@ module.exports = {
       ),
       outcomes: withIds(
         arr(d.outcomes)
-          .map((o) => ({ id: o.id, metric: str(o.metric, 300), target: str(o.target, 300), description: str(o.description) }))
+          .map((o) => ({ id: o.id, metric: str(o.metric, 4000), target: str(o.target, 4000), description: str(o.description) }))
           .filter((o) => o.metric),
         'out'
       ),

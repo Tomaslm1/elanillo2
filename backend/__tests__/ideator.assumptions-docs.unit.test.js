@@ -81,10 +81,11 @@ describe('Documentos finales: partes determinísticas', () => {
     expect(lines[0]).toBe('# TutorMatch — Especificación');
     expect(doc).toMatch(/Instrucciones para quien implemente/);
     expect(doc).toMatch(/## Anexo E — Supuestos/);
-    expect(doc).toMatch(/## Anexo F — Pruebas unitarias y funcionales/);
-    expect(doc).toMatch(/### F.1 Cobertura derivada de los contratos/);
+    expect(doc).toMatch(/## Anexo F — Pruebas/);
+    expect(doc).toMatch(/### F.1 Reglas de cobertura/);
     expect(doc).toMatch(/## Anexo J — Funcionalidades, requisitos, reglas de negocio[\s\S]*### J.3 Reglas de negocio/);
-    expect(doc).toMatch(/### F.3 Pruebas funcionales específicas/);
+    expect(doc).toMatch(/### F.2 Casos borde/);
+    expect(doc).toMatch(/Precedencia:\*\* los anexos contienen el texto aprobado literal y mandan/);
     expect(doc.indexOf('Instrucciones')).toBeLessThan(doc.indexOf('## 1. Resumen'));
   });
 
@@ -109,12 +110,12 @@ describe('Documentos finales: partes determinísticas', () => {
   test('el texto aprobado de requisitos, reglas y operación va literal en anexos (el cuerpo solo lo resume)', () => {
     const spec = documents.assemble('SPECIFICATION', '# X', approved);
     expect(spec).toMatch(/### J.3 Reglas de negocio\n\n- \*\*rn_1\*\* Un bloque solo puede reservarse una vez/);
-    expect(spec).toMatch(/### F.1 Cobertura[\s\S]*\| Reglas de negocio \| Unitaria \| Por cada regla RN del Anexo J.3/);
+    expect(spec).toMatch(/### F.1 Reglas de cobertura[\s\S]*\| Reglas de negocio \| Unitaria \| Por cada regla RN del Anexo J.3/);
     const arch = documents.assemble('ARCHITECTURE', '# X', { ...approved, ARCHITECTURE: { number: 1, data: getStage('ARCHITECTURE').normalize(F.ARCHITECTURE_AI) } });
     expect(arch).not.toMatch(/\| Ambientes \|  \|/);
     expect(arch).toMatch(/## Anexo B.1 — Autenticación y operación[\s\S]*\| Sesión \/ token \| JWT corto \+ refresh \|/);
     const [sys] = documents.buildDocumentMessages('SPECIFICATION', { name: 'P' }, approved);
-    expect(sys.content).toMatch(/9\. Reglas de negocio .*Anexo J/);
+    expect(sys.content).toMatch(/8\. Requisitos y reglas de negocio .*Anexo J: no lo copies/);
   });
 
   test('el SQL lleva la descripción aprobada de cada tabla, los valores de cada ENUM y fechas con zona horaria', () => {
@@ -127,7 +128,8 @@ describe('Documentos finales: partes determinísticas', () => {
       ] }],
     });
     const sql = sqlSchema(db);
-    expect(sql).toMatch(/-- Una cita por bloque\. EXCLUDE USING gist[^\n]*\nCREATE TABLE "cita"/);
+    expect(sql).toMatch(/-- cita\n-- Reglas OBLIGATORIAS de esta tabla[^\n]*\n(-- [^\n]*\n)*CREATE TABLE "cita"/);
+    expect(sql).toMatch(/EXCLUDE USING gist/);
     expect(sql).toMatch(/"estado" TEXT NOT NULL CHECK \("estado" IN \('pendiente', 'confirmada'\)\)/);
     expect(sql).toMatch(/"inicio" TIMESTAMPTZ\(3\)/);
     const sinValores = getStage('DATABASE').normalize({ entities: [{ name: 'x', attributes: [{ name: 'id', type: 'UUID', primaryKey: true }, { name: 'tipo', type: 'ENUM' }] }] });
@@ -163,9 +165,48 @@ describe('Documentos finales: partes determinísticas', () => {
     expect(spec).toMatch(/#### API01 · /);
     expect(spec).toMatch(/#### UI01 · /);
     expect(spec).toMatch(/-- BD01\b[^\n]*\nCREATE TABLE/);
-    expect(spec).toMatch(/CB36 · Cambio de hora/);
+    expect(spec).toMatch(/\| CB36 \| Cambio de hora \| Una sola toma \|/);
     expect(spec).toMatch(/\*\*P01\*\* Estudiante: Busca tutor/);
     expect(spec).toMatch(/\| SUP01 \| MVP y requisitos \| Pagos fuera/);
+  });
+
+  test('ningún texto descriptivo se corta en silencio: queda marcado y la etapa no se puede aprobar', () => {
+    const api = getStage('API');
+    const largo = 'regla '.repeat(1000);
+    const d = api.normalize({ ...F.API, endpoints: F.API.endpoints.map((e, i) => (i ? e : { ...e, summary: largo })) });
+    expect(d.endpoints[0].summary).toMatch(/\[TEXTO CORTADO: resumir\]$/);
+    expect(api.rules(d)).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'rule:texto.cortado', type: 'blocking' })]));
+    const normal = api.normalize({ ...F.API, endpoints: F.API.endpoints.map((e, i) => (i ? e : { ...e, summary: 'x'.repeat(2000) })) });
+    expect(normal.endpoints[0].summary).toHaveLength(2000);
+    expect(api.rules(normal).some((r) => r.id === 'rule:texto.cortado')).toBe(false);
+  });
+
+  test('el SQL se puede ejecutar: DEFAULT de texto entre comillas, números y funciones tal cual', () => {
+    const { sqlSchema } = require('../ideator/diagrams');
+    const db = getStage('DATABASE').normalize({ entities: [{ name: 't', attributes: [
+      { name: 'id', type: 'UUID', primaryKey: true, default: 'gen_random_uuid()' },
+      { name: 'estado', type: 'VARCHAR(20)', default: 'activo' },
+      { name: 'zona', type: 'VARCHAR(60)', default: "'America/Santiago'" },
+      { name: 'n', type: 'INTEGER', default: '0' },
+      { name: 'ok', type: 'BOOLEAN', default: 'false' },
+    ] }] });
+    const sql = sqlSchema(db);
+    expect(sql).toMatch(/DEFAULT gen_random_uuid\(\)/);
+    expect(sql).toMatch(/"estado" VARCHAR\(20\) NOT NULL DEFAULT 'activo'/);
+    expect(sql).toMatch(/DEFAULT 'America\/Santiago'/);
+    expect(sql).toMatch(/DEFAULT 0\b/);
+    expect(sql).toMatch(/DEFAULT false/);
+  });
+
+  test('el limpiador no rompe comandos y traduce nombres de campos internos', () => {
+    const strip = documents.stripSourceRefs;
+    expect(strip('Ejecutar cp .env.example .env y luego npm i .')).toBe('Ejecutar cp .env.example .env y luego npm i.');
+    expect(strip('Ver operations.deployment.')).toBe('Ver el procedimiento de despliegue (Arquitectura, Anexo B.1).');
+  });
+
+  test('la revisión final prioriza los vacíos que obligarían a inventar, con una decisión concreta', () => {
+    const [sys] = require('../ideator/consistency').buildConsistencyMessages({ name: 'P', brief: 'caso' }, approved);
+    expect(sys.content).toMatch(/OBLIGARÍAN A QUIEN IMPLEMENTE A INVENTAR/);
   });
 
   test('quita las citas al documento base: la IA que implementa no lo recibe', () => {
@@ -186,14 +227,14 @@ describe('Documentos finales: partes determinísticas', () => {
     expect(spec).toMatch(/## Anexo H — Criterios de aceptación/);
     const arch = documents.assemble('ARCHITECTURE', '# X', approved);
     expect(arch).toMatch(/\| Tareas de fondo \|/);
-    expect(spec).toMatch(/## Anexo B — Diagrama entidad-relación/);
-    expect(spec).not.toMatch(/erDiagram\n\s+\w+ \{/);
+    expect(spec).toMatch(/## Anexo B — Navegación entre pantallas\n\n\| Desde \| Hacia \| Cuándo \|/);
+    expect(spec).not.toMatch(/```mermaid/);
     const open = [{ severity: 'warning', message: 'Agregar el id del tratamiento a las alertas', fixes: [{ stage: 'API', change: 'Incluir tratamiento_id' }] }];
     const withOpen = documents.assemble('SPECIFICATION', '# X', approved, open);
-    expect(withOpen).toMatch(/## Anexo I — Observaciones abiertas[\s\S]*1\. Agregar el id del tratamiento[\s\S]*\*\*API:\*\* Incluir tratamiento_id/);
-    expect(spec).toMatch(/no dejó observaciones abiertas/);
+    expect(withOpen).toMatch(/## Anexo I — Decisiones complementarias[\s\S]*1\. Agregar el id del tratamiento[\s\S]*Decisión a implementar[\s\S]*\*\*API:\*\* Incluir tratamiento_id/);
+    expect(spec).toMatch(/no dejó vacíos por cerrar/);
     const messages = documents.buildDocumentMessages('ARCHITECTURE', { name: 'P' }, approved);
-    expect(messages[0].content).toMatch(/Tareas de fondo y notificaciones/);
+    expect(messages[0].content).toMatch(/tareas de fondo, notificaciones/);
     expect(documents.buildDocumentMessages('SPECIFICATION', { name: 'P' }, approved)[0].content).toMatch(/Datos de prueba/);
   });
 

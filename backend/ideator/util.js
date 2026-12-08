@@ -5,7 +5,18 @@ function shortId(prefix = 'i') {
   return `${prefix}_${crypto.randomBytes(4).toString('hex')}`;
 }
 
-const str = (v, max = 4000) => (typeof v === 'string' ? v.trim().slice(0, max) : v == null ? '' : String(v).trim().slice(0, max));
+/**
+ * Texto normalizado con largo máximo. Si un texto DESCRIPTIVO (límite ≥ 200)
+ * no cabe, no se corta en silencio: queda la marca CUT al final y la etapa
+ * lo reporta como pendiente bloqueante (ver assumptions.withAssumptions), así
+ * nunca se aprueba un contrato mutilado. Nombres e ids (límites cortos) se recortan.
+ */
+const CUT = ' [TEXTO CORTADO: resumir]';
+const str = (v, max = 4000) => {
+  const s = typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim();
+  if (s.length <= max) return s;
+  return max >= 200 ? `${s.slice(0, max).trimEnd()}${CUT}` : s.slice(0, max);
+};
 const arr = (v) => (Array.isArray(v) ? v : []);
 const bool = (v) => v === true || v === 'true';
 const strList = (v, max = 500) => arr(v).map((x) => str(x, max)).filter(Boolean);
@@ -40,4 +51,4 @@ function code(id) {
   return /^[A-Z][A-Z0-9]*(?:[-_][A-Z0-9]+)*$/.test(s) && /[0-9]|-/.test(s) ? s : '';
 }
 
-module.exports = { shortId, str, arr, bool, strList, withIds, slug, ruleItem, code };
+module.exports = { shortId, str, arr, bool, strList, withIds, slug, ruleItem, code, CUT };

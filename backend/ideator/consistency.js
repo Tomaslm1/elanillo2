@@ -13,7 +13,7 @@ const { pendingBlocking, briefBlock } = require('./engine');
 const { str, arr } = require('./util');
 
 const STAGE_KEYS = STAGES.map((s) => s.key);
-const MAX_ISSUES = 6;
+const MAX_ISSUES = 8;
 // Correcciones por observación: todas las etapas que deben cambiar (p. ej. API + Frontend), máximo 2.
 // Menos etapas = menos llamadas a la IA al aplicarlas (cada etapa con cambios es una llamada de 2-4 min).
 const MAX_FIX_STAGES = 2;
@@ -158,7 +158,7 @@ function buildConsistencyMessages(project, approved, previous = []) {
   (a) dos etapas aprobadas dicen cosas opuestas (la BD permite algo que la API o una regla prohíbe, o al revés);
   (b) lo aprobado dice lo CONTRARIO de una regla, caso de uso o caso borde EXPLÍCITO del documento base; cita la sección;
   (c) una etapa usa algo que NO EXISTE en la etapa de la que depende (una pantalla llama a un endpoint inexistente, un endpoint usa una tabla o rol inexistente).
-Lo que FALTA no es error: una opción, botón, campo, caso o recorrido que todavía no está definido (aunque el documento base lo sugiera) es "warning". También son "warning" los contratos que conviene precisar, las mejoras de diseño y los detalles que se resuelven al implementar. Ante la duda, "warning".`
+Lo que FALTA no es error: una opción, botón, campo, caso o recorrido que todavía no está definido (aunque el documento base lo sugiera) es "warning". PRIORIZA como warning los VACÍOS QUE OBLIGARÍAN A QUIEN IMPLEMENTE A INVENTAR comportamiento observable (quién recibe qué aviso, qué pasa en tal estado, qué valores admite un campo, cómo obtiene el cliente un dato que necesita): su corrección debe ser una DECISIÓN concreta, porque si el equipo no la aplica igual queda en el documento final como decisión a implementar. También son "warning" los contratos que conviene precisar, las mejoras de diseño y los detalles que se resuelven al implementar. Ante la duda, "warning".`
     : `"error" (bloquea la generación de documentos) SOLO si hay una CONTRADICCIÓN REAL: dos etapas dicen cosas opuestas, o una etapa usa algo que NO EXISTE en la etapa de la que depende. Lo que falta o conviene mejorar es "warning".`;
   const prev = arr(previous).filter((i) => i && i.message);
   const previousBlock = prev.length
@@ -196,14 +196,14 @@ function normalizeIssues(parsed) {
   return arr(parsed?.issues)
     .map((i) => {
       const fixes = arr(i.fixes)
-        .map((f) => ({ stage: stageKey(f?.stage), change: str(f?.change, 600) }))
+        .map((f) => ({ stage: stageKey(f?.stage), change: str(f?.change, 1500) }))
         .filter((f) => f.stage && f.change)
         .sort((a, b) => STAGE_KEYS.indexOf(a.stage) - STAGE_KEYS.indexOf(b.stage))
         .slice(0, MAX_FIX_STAGES);
       const stages = [...new Set([...arr(i.stages).map(stageKey).filter(Boolean), ...fixes.map((f) => f.stage)])].sort(
         (a, b) => STAGE_KEYS.indexOf(a) - STAGE_KEYS.indexOf(b)
       );
-      return { severity: i.severity === 'error' ? 'error' : 'warning', stages, message: str(i.message, 500), fixes };
+      return { severity: i.severity === 'error' ? 'error' : 'warning', stages, message: str(i.message, 1500), fixes };
     })
     .filter((i) => i.message)
     .sort((a, b) => (a.severity === b.severity ? 0 : a.severity === 'error' ? -1 : 1))

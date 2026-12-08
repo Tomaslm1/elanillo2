@@ -46,18 +46,18 @@ module.exports = {
         .map((s) => ({
           id: s.id,
           name: str(s.name, 120),
-          purpose: str(s.purpose, 500),
+          purpose: str(s.purpose, 4000),
           roles: strList(s.roles, 80),
           features: strList(s.features, 60),
           endpoints: strList(s.endpoints, 250).map(normEndpoint),
           components: arr(s.components)
             .map((c) => ({
               type: COMPONENT_TYPES.includes(String(c.type).toLowerCase()) ? String(c.type).toLowerCase() : 'text',
-              label: str(c.label, 200),
+              label: str(c.label, 1000),
             }))
             .filter((c) => c.label),
           roleVariants: arr(s.roleVariants)
-            .map((v) => ({ role: str(v.role, 80), differences: str(v.differences, 500) }))
+            .map((v) => ({ role: str(v.role, 80), differences: str(v.differences, 4000) }))
             .filter((v) => v.role),
         }))
         .filter((s) => s.name),
@@ -67,7 +67,7 @@ module.exports = {
       platform: ['web', 'mobile', 'both'].includes(d.platform) ? d.platform : 'web',
       screens,
       navigation: arr(d.navigation)
-        .map((n) => ({ from: str(n.from, 60), to: str(n.to, 60), trigger: str(n.trigger, 200) }))
+        .map((n) => ({ from: str(n.from, 60), to: str(n.to, 60), trigger: str(n.trigger, 1000) }))
         .filter((n) => n.from && n.to),
     };
   },

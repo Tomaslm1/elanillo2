@@ -17,7 +17,7 @@
  * Regla: un supuesto de impacto ALTO sin confirmar es BLOQUEANTE. Así la
  * IA puede proponer, pero nunca decide sola algo que cambia el producto.
  */
-const { str, arr, bool, withIds, ruleItem, code } = require('./util');
+const { str, arr, bool, withIds, ruleItem, code, CUT } = require('./util');
 
 const IMPACTS = ['low', 'medium', 'high'];
 const IMPACT_LABEL = { low: 'bajo', medium: 'medio', high: 'alto' };
@@ -32,8 +32,8 @@ function normalizeAssumptions(list) {
         const impact = IMPACTS.includes(String(a?.impact).toLowerCase()) ? String(a.impact).toLowerCase() : 'medium';
         return {
           id: a?.id,
-          text: str(a?.text, 500),
-          reason: str(a?.reason, 500),
+          text: str(a?.text, 4000),
+          reason: str(a?.reason, 4000),
           impact,
           confirmed: bool(a?.confirmed),
           source: a?.source === 'user' ? 'user' : 'ai',
@@ -66,7 +66,10 @@ function withAssumptions(stage) {
     return { ...normalize.call(this, d, ...rest), assumptions: normalizeAssumptions(d?.assumptions) };
   };
   stage.rules = function rulesWithAssumptions(d, ...rest) {
-    return [...rules.call(this, d, ...rest), ...assumptionRules(stage.key, d?.assumptions)];
+    const cut = JSON.stringify(d || {}).includes(CUT.trim())
+      ? [ruleItem('texto.cortado', 'Un texto quedó cortado por largo (marca "TEXTO CORTADO"): resúmelo para que quepa completo antes de aprobar')]
+      : [];
+    return [...rules.call(this, d, ...rest), ...assumptionRules(stage.key, d?.assumptions), ...cut];
   };
   stage.schema = `${stage.schema}\nAdemás, el estado SIEMPRE incluye: { ${SCHEMA} }`;
   stage.__withAssumptions = true;
