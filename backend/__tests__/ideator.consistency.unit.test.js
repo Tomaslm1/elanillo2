@@ -51,3 +51,20 @@ describe('Correcciones recomendadas en la revisión de consistencia', () => {
     expect(consistency.normalizeIssues({ issues: 'x' })).toEqual([]);
   });
 });
+
+describe('instrucciones a la IA', () => {
+  const api = require('../ideator/stages/api');
+  const engine = require('../ideator/engine');
+
+  test('la etapa API le explica a la IA las reglas que revisa el sistema', () => {
+    expect(api.schema).toMatch(/POST, PUT y PATCH SIEMPRE documentan params\.body/);
+    expect(api.schema).toMatch(/413/);
+    expect(api.STATUS_CODES).toEqual(expect.arrayContaining([410, 413, 415]));
+  });
+
+  test('las preguntas se piden en lenguaje simple y con recomendación', () => {
+    const msgs = engine.buildChatMessages({ project: { name: 'P' }, stage: api, data: {}, checklist: [], ctx: {}, history: [] });
+    expect(msgs[0].content).toMatch(/LENGUAJE SIMPLE/);
+    expect(msgs[0].content).toMatch(/RECOMENDACIÓN/);
+  });
+});
