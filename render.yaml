@@ -2,7 +2,6 @@
 # El backend (Express) sirve la API en /api y también el frontend compilado
 # (React + Vite), así que hay UNA sola URL, sin CORS, y las cookies de sesión
 # son del mismo origen. La BD sigue en Supabase y la IA en Azure OpenAI.
-# Paso a paso: docs/DESPLIEGUE.md
 services:
   - type: web
     name: ideator
