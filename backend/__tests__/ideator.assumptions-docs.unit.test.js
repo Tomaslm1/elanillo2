@@ -171,6 +171,15 @@ describe('Documentos finales: partes determinísticas', () => {
     expect(documents.assemble('SPECIFICATION', '# X', { ...approved, API: api2 })).not.toContain('IDENTIFICADOR_ESTABLE');
   });
 
+  test('los códigos que citan los anexos y nadie define se piden uno por uno en Datos de prueba', () => {
+    const mvp = JSON.parse(JSON.stringify(approved.MVP));
+    mvp.data.acceptanceCriteria = [...(mvp.data.acceptanceCriteria || []), { id: 'CA99', description: 'Abrir la toma de E06 con MED01 y repetir', expected: 'Un solo efecto' }];
+    const [sys] = documents.buildDocumentMessages('SPECIFICATION', { name: 'P' }, { ...approved, MVP: mvp });
+    expect(sys.content).toMatch(/defínelos TODOS en «Datos de prueba»[^\n]*\bE06, MED01\./);
+    const [arch] = documents.buildDocumentMessages('ARCHITECTURE', { name: 'P' }, { ...approved, MVP: mvp });
+    expect(arch.content).not.toMatch(/defínelos TODOS/);
+  });
+
   test('las instrucciones fijan la ruta base aprobada de la API en ambos documentos', () => {
     const base = approved.API.data.baseUrl;
     for (const kind of ['SPECIFICATION', 'ARCHITECTURE']) {
