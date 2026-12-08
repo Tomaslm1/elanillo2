@@ -36,10 +36,10 @@ describe('Correcciones recomendadas en la revisión de consistencia', () => {
     expect(issues[1]).toMatchObject({ severity: 'warning', stages: ['FRONTEND'], fixes: [] });
   });
 
-  test('el revisor recibe la revisión anterior y solo bloquea lo que no se puede cumplir', () => {
+  test('el revisor recibe la revisión anterior y solo bloquea contradicciones reales', () => {
     const prev = [{ severity: 'error', message: 'E04: no hay lista de cargas pendientes' }];
     const msgs = consistency.buildConsistencyMessages({ name: 'P', brief: 'Caso' }, {}, prev);
-    expect(msgs[0].content).toMatch(/SOLO en dos casos/);
+    expect(msgs[0].content).toMatch(/SOLO si hay una CONTRADICCIÓN REAL/);
     expect(msgs[1].content).toMatch(/REVISIÓN ANTERIOR[\s\S]*1\. \[error\] E04: no hay lista de cargas pendientes/);
     expect(consistency.buildConsistencyMessages({ name: 'P' }, {})[1].content).not.toMatch(/REVISIÓN ANTERIOR/);
   });
@@ -55,6 +55,14 @@ describe('Correcciones recomendadas en la revisión de consistencia', () => {
     const [system] = consistency.buildConsistencyMessages({ name: 'P' }, {});
     expect(system.content).toMatch(/ESCRIBE CORTO Y SIMPLE/);
     expect(system.content).toMatch(/máximo 2\)|máximo 2/);
+  });
+
+  test('error solo para contradicciones reales: lo que falta es sugerencia; corrige servicio y pantalla juntos', () => {
+    const [system] = consistency.buildConsistencyMessages({ name: 'P', brief: 'Documento base' }, {});
+    expect(system.content).toMatch(/CONTRADICCIÓN REAL/);
+    expect(system.content).toMatch(/Lo que FALTA no es error/);
+    expect(system.content).toMatch(/incluye API y FRONTEND en la misma observación/);
+    expect(consistency.MAX_REVIEW_ROUNDS).toBe(2);
   });
 
   test('limita a 6 observaciones y tolera respuestas vacías', () => {

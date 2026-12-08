@@ -458,12 +458,13 @@ router.get(`${base}/history`, canRead, async (req, res) => {
 // ─── Revisión final, consistencia y documentos (EPIC 8) ─────────────────────
 
 async function reviewData(projectId) {
-  const [ov, approved, states, lastCheck, docs] = await Promise.all([
+  const [ov, approved, states, lastCheck, docs, rounds] = await Promise.all([
     service.overview(projectId),
     service.approvedData(projectId),
     Promise.all(STAGES.map((s) => service.refreshChecklist(projectId, s.key))),
     prisma.activityLog.findFirst({ where: { projectId, action: 'review.consistency' }, orderBy: { createdAt: 'desc' } }),
     prisma.projectDocument.findMany({ where: { projectId }, orderBy: { createdAt: 'desc' }, select: { kind: true, createdAt: true } }),
+    prisma.activityLog.count({ where: { projectId, action: 'review.consistency' } }),
   ]);
   const byStage = Object.fromEntries(states.map((s) => [s.stage, s]));
   const issues = consistency.deterministicIssues(ov, approved, byStage);
@@ -476,6 +477,13 @@ async function reviewData(projectId) {
   if (!aiCheck) blockers.push({ severity: 'error', kind: 'consistency', stages: [], message: 'Falta ejecutar la validación de consistencia con IA' });
   else if (!aiCheck.upToDate) blockers.push({ severity: 'error', kind: 'consistency', stages: [], message: 'La validación de consistencia está desactualizada: hubo cambios después. Vuelve a ejecutarla' });
   else aiCheck.issues.filter((i) => i.severity === 'error').forEach((i) => blockers.push({ ...i, kind: 'contradiction' }));
+
+  // Tope de rondas: después de MAX_REVIEW_ROUNDS validaciones, si lo único que bloquea son
+  // contradicciones de la IA (todo aprobado y la revisión al día), el dueño puede generar igual.
+  // Esas contradicciones quedan como pendientes en el anexo del documento.
+  const aiContradictions = blockers.filter((b) => b.kind === 'contradiction');
+  const canForce =
+    aiContradictions.length > 0 && aiContradictions.length === blockers.length && rounds >= consistency.MAX_REVIEW_ROUNDS;
 
   // Qué hacer, en orden, para poder generar los documentos
   const steps = [];
@@ -527,6 +535,9 @@ async function reviewData(projectId) {
     blockers,
     steps,
     canGenerate: blockers.length === 0,
+    canForce,
+    reviewRounds: rounds,
+    maxReviewRounds: consistency.MAX_REVIEW_ROUNDS,
     documents: latestDocs,
     approved,
   };
@@ -565,7 +576,8 @@ router.post(`${base}/review/consistency`, canWrite, async (req, res) => {
 router.post(`${base}/documents/generate`, ownerOnly, async (req, res) => {
   const { projectId } = req.params;
   const review = await reviewData(projectId);
-  if (!review.canGenerate) {
+  const force = req.body?.force === true && review.canForce;
+  if (!review.canGenerate && !force) {
     return res.status(409).json({ error: 'No se pueden generar los documentos finales todavía', code: 'REVIEW_BLOCKED', blockers: review.blockers });
   }
   const project = await prisma.project.findUnique({ where: { id: projectId } });
@@ -594,7 +606,10 @@ router.post(`${base}/documents/generate`, ownerOnly, async (req, res) => {
       })
     )
   );
-  logActivity(projectId, req.user.sub, 'documents.generated', { ids: created.map((d) => d.id) });
+  logActivity(projectId, req.user.sub, 'documents.generated', {
+    ids: created.map((d) => d.id),
+    ...(force ? { forced: true, pendingContradictions: review.blockers.length } : {}),
+  });
   return res.status(201).json({ documents: created.map((d) => ({ id: d.id, kind: d.kind, createdAt: d.createdAt })) });
 });
 
