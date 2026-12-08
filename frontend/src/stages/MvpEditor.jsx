@@ -68,17 +68,19 @@ export default function MvpEditor({ data, onChange, editable }) {
         make={() => ({ id: uid('step'), actor: '', action: '', featureId: inScope[0]?.id || null })}
         render={(s, up, ed) =>
           ed ? (
-            <div className="grid-3">
-              <Field label="Quién" value={s.actor} onChange={(v) => up({ actor: v })} editable />
-              <Field label="Qué hace" value={s.action} onChange={(v) => up({ action: v })} editable />
-              <label>
-                Funcionalidad
-                <select value={s.featureId || ''} onChange={(e) => up({ featureId: e.target.value || null })}>
-                  <option value="">Sin vincular</option>
-                  {inScope.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-                </select>
-              </label>
-            </div>
+            <>
+              <div className="grid-2">
+                <Field label="Quién" value={s.actor} onChange={(v) => up({ actor: v })} editable />
+                <label>
+                  Funcionalidad
+                  <select value={s.featureId || ''} onChange={(e) => up({ featureId: e.target.value || null })}>
+                    <option value="">Sin vincular</option>
+                    {inScope.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                  </select>
+                </label>
+              </div>
+              <Field label="Qué hace" value={s.action} onChange={(v) => up({ action: v })} editable multiline />
+            </>
           ) : (
             <p><strong>{s.actor}</strong> {s.action} {s.featureId && <span className="tag">{featName(s.featureId) || '¿?'}</span>}</p>
           )
