@@ -13,7 +13,10 @@ const { pendingBlocking, briefBlock } = require('./engine');
 const { str, arr } = require('./util');
 
 const STAGE_KEYS = STAGES.map((s) => s.key);
-const MAX_ISSUES = 12;
+const MAX_ISSUES = 6;
+// Correcciones por observación: la etapa donde nace el problema y, solo si es imprescindible, una más.
+// Menos etapas = menos llamadas a la IA al aplicarlas (cada etapa con cambios es una llamada de 2-4 min).
+const MAX_FIX_STAGES = 2;
 
 const norm = (s) =>
   str(s)
@@ -133,11 +136,12 @@ Todo lo demás es "warning": datos que conviene agregar a una respuesta, contrat
     {
       role: 'system',
       content: `Eres un revisor técnico. Compara las decisiones de todas las etapas de un proyecto y detecta CONTRADICCIONES entre ellas${project.brief ? ' y con el documento base del cliente' : ''} (ej: un rol definido en el problema que no existe en la BD/API/pantallas, una pantalla para una funcionalidad fuera del MVP, una entidad sin uso, una arquitectura que no soporta lo definido, reglas de negocio que no se reflejan en los datos).
-Para CADA observación, recomienda cómo corregirla: en "fixes" indica, etapa por etapa (de la más temprana a la más tardía), el cambio CONCRETO que hay que hacer en esa etapa (qué agregar, quitar o cambiar, con nombres reales de tablas, endpoints o pantallas). Corrige en las etapas que están mal, no en las que ya cumplen. Cuida que la corrección no cree una contradicción nueva (por ejemplo, un campo "siempre presente" que en algún caso no existe).
+ESCRIBE CORTO Y SIMPLE: el equipo lee esto en voz alta. "message": máximo 2 frases, sin códigos internos (nada de "BD18", "T01", "UI16"), explicado por lo que le pasa al usuario (ej.: "Si cambia la hora, Jorge podría recibir dos avisos por la misma toma y se descontaría el remedio dos veces"); al final, entre paréntesis, la sección del documento base si aplica.
+Para CADA observación, recomienda cómo corregirla en "fixes": corrige SOLO en la etapa donde nace el problema (la más temprana que está mal); agrega una segunda etapa únicamente si sin ella la corrección no se puede cumplir (máximo ${MAX_FIX_STAGES}). Las etapas posteriores se vuelven a aprobar y heredan el cambio, no hace falta repetirlo en cada una. "change": 1 o 2 frases, una instrucción concreta (qué agregar, quitar o cambiar, con el nombre real de la tabla, endpoint o pantalla). Cuida que la corrección no cree una contradicción nueva (por ejemplo, un campo "siempre presente" que en algún caso no existe).
 SEVERIDAD:
 ${errorRule}
 Responde SOLO un JSON: {"issues":[{"severity":"error|warning","stages":["${STAGE_KEYS.join('|')}"],"message":"en español: qué no calza y por qué importa","fixes":[{"stage":"${STAGE_KEYS.join('|')}","change":"qué cambiar en esa etapa"}]}]}.
-Máximo ${MAX_ISSUES} observaciones: primero los errores y luego las advertencias más importantes. Si no hay problemas, {"issues":[]}.`,
+Máximo ${MAX_ISSUES} observaciones: primero los errores y luego solo las advertencias que de verdad importan; no reportes detalles menores. Si no hay problemas, {"issues":[]}.`,
     },
     {
       role: 'user',
@@ -158,13 +162,14 @@ function normalizeIssues(parsed) {
   return arr(parsed?.issues)
     .map((i) => {
       const fixes = arr(i.fixes)
-        .map((f) => ({ stage: stageKey(f?.stage), change: str(f?.change, 1500) }))
+        .map((f) => ({ stage: stageKey(f?.stage), change: str(f?.change, 600) }))
         .filter((f) => f.stage && f.change)
-        .sort((a, b) => STAGE_KEYS.indexOf(a.stage) - STAGE_KEYS.indexOf(b.stage));
+        .sort((a, b) => STAGE_KEYS.indexOf(a.stage) - STAGE_KEYS.indexOf(b.stage))
+        .slice(0, MAX_FIX_STAGES);
       const stages = [...new Set([...arr(i.stages).map(stageKey).filter(Boolean), ...fixes.map((f) => f.stage)])].sort(
         (a, b) => STAGE_KEYS.indexOf(a) - STAGE_KEYS.indexOf(b)
       );
-      return { severity: i.severity === 'error' ? 'error' : 'warning', stages, message: str(i.message, 1000), fixes };
+      return { severity: i.severity === 'error' ? 'error' : 'warning', stages, message: str(i.message, 500), fixes };
     })
     .filter((i) => i.message)
     .sort((a, b) => (a.severity === b.severity ? 0 : a.severity === 'error' ? -1 : 1))
