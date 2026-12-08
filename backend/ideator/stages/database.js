@@ -30,7 +30,7 @@ module.exports = {
   schema: `{
   "entities": [{
     "id": "string", "name": "nombre_tabla en snake_case", "description": "string",
-    "attributes": [{ "name": "snake_case", "type": "${TYPES.join('|')} (VARCHAR(n) / DECIMAL(p,s) permitido)", "primaryKey": false, "unique": false, "required": true, "default": "string o null", "references": { "entity": "tabla", "attribute": "columna" } , "onDelete": "CASCADE|RESTRICT|SET NULL|NO ACTION" }],
+    "attributes": [{ "name": "snake_case", "type": "${TYPES.join('|')} (VARCHAR(n) / DECIMAL(p,s) permitido)", "primaryKey": false, "unique": false, "required": true, "default": "string o null", "references": { "entity": "tabla", "attribute": "columna" } , "onDelete": "CASCADE|RESTRICT|SET NULL|NO ACTION", "values": ["solo si type es ENUM: TODOS los valores permitidos, en snake_case"] }],
     "indexes": [{ "columns": ["columna"], "unique": false }]
   }],
   "relations": [{ "from": "tabla", "to": "tabla", "type": "1:1|1:N|N:M", "description": "string" }]
@@ -61,6 +61,7 @@ module.exports = {
                   default: a.default == null || a.default === '' ? null : str(a.default, 200),
                   references: ref ? { entity: slug(ref.entity), attribute: slug(ref.attribute) || 'id' } : null,
                   onDelete: ref ? (ON_DELETE.includes(String(a.onDelete).toUpperCase()) ? String(a.onDelete).toUpperCase() : 'RESTRICT') : null,
+                  ...(parseType(a.type).base === 'ENUM' ? { values: strList(a.values, 80) } : {}),
                 };
               })
               .filter((a) => a.name),
@@ -141,6 +142,10 @@ module.exports = {
   rules(d, ctx = {}) {
     const items = this.validate(d).map((msg, i) => ruleItem(`db.error.${i}`, msg));
     if (!d.entities.length) items.push(ruleItem('db.entities', 'Definir las entidades (tablas) del modelo'));
+    const enumsWithout = d.entities.flatMap((e) => e.attributes.filter((a) => parseType(a.type).base === 'ENUM' && !a.values?.length).map((a) => `${e.name}.${a.name}`));
+    if (enumsWithout.length) {
+      items.push(ruleItem('db.enumValues', `Listar los valores permitidos de cada ENUM (${enumsWithout.slice(0, 4).join(', ')}${enumsWithout.length > 4 ? '…' : ''})`, 'open'));
+    }
 
     const users = ctx.PROBLEM?.targetUsers || [];
     const hasUserTable = d.entities.some((e) => /user|usuario|cliente|account|cuenta/.test(e.name));

@@ -64,7 +64,7 @@ describe('Supuestos', () => {
     const approved = approvedFrom({ MVP: { assumptions: [{ text: 'Pagos | fuera', reason: 'Acota el MVP', impact: 'high', confirmed: true, source: 'user' }] } });
     const md = assumptionsMarkdown(approved, STAGES);
     expect(md).toMatch(/\| MVP y requisitos \| Pagos \/ fuera \| Acota el MVP \| alto \| Sí \| Equipo \|/);
-    expect(md).toMatch(/^\| Área \| Supuesto/);
+    expect(md).toMatch(/^\| ID \| Área \| Supuesto/);
   });
 
   test('sin supuestos, la tabla lo dice explícitamente', () => {
@@ -115,6 +115,57 @@ describe('Documentos finales: partes determinísticas', () => {
     expect(arch).toMatch(/## Anexo B.1 — Autenticación y operación[\s\S]*\| Sesión \/ token \| JWT corto \+ refresh \|/);
     const [sys] = documents.buildDocumentMessages('SPECIFICATION', { name: 'P' }, approved);
     expect(sys.content).toMatch(/9\. Reglas de negocio .*Anexo J/);
+  });
+
+  test('el SQL lleva la descripción aprobada de cada tabla, los valores de cada ENUM y fechas con zona horaria', () => {
+    const { sqlSchema } = require('../ideator/diagrams');
+    const db = getStage('DATABASE').normalize({
+      entities: [{ name: 'cita', description: 'Una cita por bloque. EXCLUDE USING gist para que no se solapen.', attributes: [
+        { name: 'id', type: 'UUID', primaryKey: true },
+        { name: 'estado', type: 'ENUM', values: ['pendiente', 'confirmada'] },
+        { name: 'inicio', type: 'TIMESTAMP' },
+      ] }],
+    });
+    const sql = sqlSchema(db);
+    expect(sql).toMatch(/-- Una cita por bloque\. EXCLUDE USING gist[^\n]*\nCREATE TABLE "cita"/);
+    expect(sql).toMatch(/"estado" TEXT NOT NULL CHECK \("estado" IN \('pendiente', 'confirmada'\)\)/);
+    expect(sql).toMatch(/"inicio" TIMESTAMPTZ\(3\)/);
+    const sinValores = getStage('DATABASE').normalize({ entities: [{ name: 'x', attributes: [{ name: 'id', type: 'UUID', primaryKey: true }, { name: 'tipo', type: 'ENUM' }] }] });
+    const item = getStage('DATABASE').rules(sinValores).find((i) => i.id === 'rule:db.enumValues');
+    expect(item).toMatchObject({ type: 'open' });
+    expect(item.label).toMatch(/x\.tipo/);
+  });
+
+  test('requisitos no funcionales: se registran con métrica y salen en el Anexo J.5; los títulos no arrastran instrucciones', () => {
+    const mvp = getStage('MVP').normalize({ ...F.MVP, requirements: { ...F.MVP.requirements, nonFunctional: [{ id: 'RNF01', category: 'rendimiento', description: 'Carga rápida', metric: 'p95 < 2 s' }] } });
+    expect(mvp.requirements.nonFunctional).toEqual([expect.objectContaining({ id: 'RNF01', metric: 'p95 < 2 s' })]);
+    const spec = documents.assemble('SPECIFICATION', '# X\n\n## 9. Reglas de negocio (agrúpalas; no copies)\nTexto', { ...approved, MVP: { number: 1, data: mvp } });
+    expect(spec).toMatch(/### J.5 Requisitos no funcionales[\s\S]*\| RNF01 \| rendimiento \| Carga rápida \| p95 < 2 s \|/);
+    expect(spec).toMatch(/\n## 9\. Reglas de negocio\n/);
+    expect(documents.buildDocumentMessages('SPECIFICATION', { name: 'P' }, approved)[0].content).toMatch(/nunca dejes un código sin definir/);
+  });
+
+  test('cada código que el texto puede citar (API, UI, BD, CB, P, supuestos) aparece junto a su definición', () => {
+    const { code } = require('../ideator/util');
+    expect(code('API33')).toBe('API33');
+    expect(code('BORDE-ANEXOS')).toBe('BORDE-ANEXOS');
+    expect(code('rf_k3j2')).toBe('');
+    expect(code('Carolina')).toBe('');
+    const conCodigos = approvedFrom({
+      MVP: { mainFlow: [{ id: 'P01', actor: 'Estudiante', action: 'Busca tutor', featureId: F.MVP.features[0].id }], edgeCases: [{ id: 'CB36', category: 'OTHER', scenario: 'Cambio de hora', expectedBehavior: 'Una sola toma' }], assumptions: [{ id: 'SUP01', text: 'Pagos fuera', reason: 'Acota', impact: 'low', confirmed: true }] },
+      API: { endpoints: F.API.endpoints.map((e, i) => ({ ...e, id: `API${String(i + 1).padStart(2, '0')}` })) },
+      FRONTEND: { screens: F.FRONTEND.screens.map((s) => ({ ...s, id: 'UI01' })).slice(0, 1) },
+      DATABASE: { entities: F.DATABASE.entities.map((e, i) => ({ ...e, id: `BD${String(i + 1).padStart(2, '0')}` })) },
+    });
+    const spec = documents.assemble('SPECIFICATION', '# X', conCodigos);
+    expect(spec).toMatch(/\| ID \| Método \| Ruta/);
+    expect(spec).toMatch(/\| API01 \| /);
+    expect(spec).toMatch(/#### API01 · /);
+    expect(spec).toMatch(/#### UI01 · /);
+    expect(spec).toMatch(/-- BD01\b[^\n]*\nCREATE TABLE/);
+    expect(spec).toMatch(/CB36 · Cambio de hora/);
+    expect(spec).toMatch(/\*\*P01\*\* Estudiante: Busca tutor/);
+    expect(spec).toMatch(/\| SUP01 \| MVP y requisitos \| Pagos fuera/);
   });
 
   test('quita las citas al documento base: la IA que implementa no lo recibe', () => {

@@ -4,6 +4,7 @@
  * sincronizados con el modelo — si el modelo cambia, el diagrama cambia.
  */
 const { parseType } = require('./stages/database');
+const { code } = require('./util');
 
 const safe = (s) => String(s || '').replace(/[^A-Za-z0-9_]/g, '_') || 'x';
 const label = (s) => String(s || '').replace(/["\n\r]/g, ' ').slice(0, 80);
@@ -53,6 +54,20 @@ function navigationMap(fe) {
   return lines.join('\n');
 }
 
+/** Parte un texto en líneas de ~100 caracteres (para comentarios SQL). */
+function wrap(text, width = 100) {
+  const lines = [];
+  let line = '';
+  String(text).replace(/\s+/g, ' ').trim().split(' ').forEach((w) => {
+    if (line && (line + ' ' + w).length > width) {
+      lines.push(line);
+      line = w;
+    } else line = line ? `${line} ${w}` : w;
+  });
+  if (line) lines.push(line);
+  return lines;
+}
+
 /** DDL de PostgreSQL para el modelo (para los documentos finales). */
 function sqlSchema(db) {
   const q = (s) => `"${s}"`;
@@ -60,7 +75,7 @@ function sqlSchema(db) {
     const { base, full } = parseType(t);
     if (base === 'ENUM') return 'TEXT';
     if (base === 'JSON') return 'JSONB';
-    if (base === 'TIMESTAMP') return 'TIMESTAMP(3)';
+    if (base === 'TIMESTAMP') return 'TIMESTAMPTZ(3)';
     return full;
   };
   const tables = db.entities.map((e) => {
@@ -68,6 +83,7 @@ function sqlSchema(db) {
       const parts = [`  ${q(a.name)} ${typeSql(a.type)}`];
       if (a.required) parts.push('NOT NULL');
       if (a.default) parts.push(`DEFAULT ${a.default}`);
+      if (a.values?.length) parts.push(`CHECK (${q(a.name)} IN (${a.values.map((v) => `'${String(v).replace(/'/g, "''")}'`).join(', ')}))`);
       return parts.join(' ');
     });
     const pk = e.attributes.filter((a) => a.primaryKey).map((a) => q(a.name));
@@ -75,7 +91,10 @@ function sqlSchema(db) {
     e.attributes
       .filter((a) => a.unique && !a.primaryKey)
       .forEach((a) => cols.push(`  UNIQUE (${q(a.name)})`));
-    return `CREATE TABLE ${q(e.name)} (\n${cols.join(',\n')}\n);`;
+    // La descripción aprobada también es restricción (parciales, compuestas, de transición): va como comentario
+    const head = [code(e.id), e.description].filter(Boolean).join(' · ');
+    const doc = head ? `${wrap(head).map((l) => `-- ${l}`).join('\n')}\n` : '';
+    return `${doc}CREATE TABLE ${q(e.name)} (\n${cols.join(',\n')}\n);`;
   });
   const fks = [];
   const idx = [];

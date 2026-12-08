@@ -15,6 +15,8 @@ const { SCENARIOS } = require('./architectureScenarios');
 const { STAGES } = require('./stages');
 const { assumptionsMarkdown } = require('./assumptions');
 const { buildTestPlan, testPlanMarkdown } = require('./testPlan');
+const { code } = require('./util');
+const tag = (id) => (code(id) ? `${code(id)} · ` : '');
 
 /** Encabezado fijo: cómo debe usar este documento una IA que no participó en la conversación. */
 function implementerNotes(kind, approved = {}) {
@@ -41,9 +43,22 @@ function endpointsTable(api) {
       .filter(Boolean)
       .join('; ');
     const codes = e.responses.map((r) => r.status).join(', ');
-    return `| ${e.method} | \`${api.baseUrl}${e.path}\` | ${e.summary.replace(/\|/g, '/')} | ${auth} | ${authz.replace(/\|/g, '/') || '—'} | ${codes} |`;
+    return `| ${code(e.id) || '—'} | ${e.method} | \`${api.baseUrl}${e.path}\` | ${e.summary.replace(/\|/g, '/')} | ${auth} | ${authz.replace(/\|/g, '/') || '—'} | ${codes} |`;
   });
-  return ['| Método | Ruta | Operación | Auth | Autorización | Códigos |', '|---|---|---|---|---|---|', ...rows].join('\n');
+  return ['| ID | Método | Ruta | Operación | Auth | Autorización | Códigos |', '|---|---|---|---|---|---|---|', ...rows].join('\n');
+}
+
+/** Cómo se llaman los campos del JSON respecto de las columnas, según el estilo que el equipo ya aprobó en los parámetros. */
+function namingRule(api) {
+  const names = api.endpoints.flatMap((e) => ['body', 'query'].flatMap((w) => (e.params?.[w] || []).map((p) => p.name)));
+  const camel = names.filter((n) => /[a-z][A-Z]/.test(n));
+  const snake = names.filter((n) => /[a-z]_[a-z]/.test(n));
+  if (camel.length > snake.length) {
+    const ex = camel[0];
+    const col = ex.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
+    return `Nombres en el JSON: **camelCase** (como \`${ex}\`); las columnas del Anexo A están en snake_case y se mapean 1:1 (\`${col}\` ↔ \`${ex}\`). \`204\` no lleva cuerpo.`;
+  }
+  return 'Nombres en el JSON: los mismos de las columnas del Anexo A (snake_case). `204` no lleva cuerpo.';
 }
 
 /**
@@ -60,7 +75,7 @@ function apiConventions(api) {
     `- Todas las rutas cuelgan de \`${api.baseUrl}\`.`,
     api.auth?.scheme ? `- Autenticación: ${cell(api.auth.scheme)}` : '',
     api.auth?.description ? `- Reglas transversales aprobadas: ${cell(api.auth.description)}` : '',
-    '- Éxito: el recurso se devuelve con los mismos nombres de campo que sus columnas en el Anexo A; `204` no lleva cuerpo.',
+    `- ${namingRule(api)}`,
     definesErrors ? '' : '- Error (4xx/5xx): `{ "error": "mensaje legible", "code": "IDENTIFICADOR_ESTABLE", "fields": { "campo": "motivo" } }`; `fields` solo en errores de validación (400/422).',
   ]
     .filter(Boolean)
@@ -75,7 +90,7 @@ function endpointDetails(api) {
           ? `**${title}:**\n${list.map((x) => `- \`${x.name}\` (${x.type}${x.required ? ', obligatorio' : ''})${x.description ? ` — ${x.description}` : ''}${x.validation ? ` · Validación: ${x.validation}` : ''}`).join('\n')}`
           : '';
       return [
-        `#### ${e.method} ${api.baseUrl}${e.path}`,
+        `#### ${tag(e.id)}${e.method} ${api.baseUrl}${e.path}`,
         e.summary,
         e.entity ? `**Tabla principal:** \`${e.entity}\` (Anexo A)` : '',
         p(e.params.path, 'Parámetros de ruta'),
@@ -94,7 +109,7 @@ function screensAppendix(fe) {
   return fe.screens
     .map(
       (s) =>
-        `#### ${s.name}\n${s.purpose}\n\n- Roles: ${s.roles.join(', ') || 'todos'}\n- Endpoints: ${s.endpoints.join(', ') || '—'}\n- Mockup (de arriba a abajo): ${s.components.map((c) => `[${c.type}] ${c.label}`).join(' → ')}${s.roleVariants.length ? `\n- Diferencias por rol: ${s.roleVariants.map((v) => `${v.role}: ${v.differences}`).join('; ')}` : ''}`
+        `#### ${tag(s.id)}${s.name}\n${s.purpose}\n\n- Roles: ${s.roles.join(', ') || 'todos'}\n- Endpoints: ${s.endpoints.join(', ') || '—'}\n- Mockup (de arriba a abajo): ${s.components.map((c) => `[${c.type}] ${c.label}`).join(' → ')}${s.roleVariants.length ? `\n- Diferencias por rol: ${s.roleVariants.map((v) => `${v.role}: ${v.differences}`).join('; ')}` : ''}`
     )
     .join('\n\n');
 }
@@ -109,7 +124,7 @@ function useCasesAppendix(mvp) {
         `#### ${u.code ? `${u.code} — ` : ''}${u.name}`,
         `- **Actor:** ${u.actor || '—'}${featName(u.featureId) ? ` · **Funcionalidad:** ${featName(u.featureId)}` : ''}`,
         `- **Precondición:** ${u.preconditions || '—'}`,
-        u.steps.length ? `- **Pasos:**\n${u.steps.map((s, i) => `  ${i + 1}. ${s}`).join('\n')}` : '',
+        u.steps.length ? `- **Pasos:**\n${u.steps.map((s, i) => `  ${i + 1}. ${String(s).replace(/^\s*(?:paso\s*)?\d+[.)-]\s*/i, '')}`).join('\n')}` : '',
         `- **Resultado:** ${u.result || '—'}`,
       ]
         .filter(Boolean)
@@ -133,6 +148,8 @@ function requirementsAppendix(mvp) {
   const PRIO = { MUST: 'Imprescindible', SHOULD: 'Importante', COULD: 'Deseable', WONT: 'Fuera del MVP' };
   const list = (items, fmt) => (items?.length ? items.map(fmt).join('\n') : '_Ninguno._');
   return [
+    '### J.0 Recorrido principal',
+    (mvp.mainFlow || []).length ? mvp.mainFlow.map((p, i) => `${i + 1}. ${code(p.id) ? `**${code(p.id)}** ` : ''}${p.actor ? `${cell(p.actor)}: ` : ''}${cell(p.action)}`).join('\n') : '_Sin recorrido aprobado._',
     '### J.1 Funcionalidades',
     ['| ID | Funcionalidad | Prioridad | Descripción |', '|---|---|---|---|', ...(mvp.features || []).map((f) => `| ${f.id} | ${cell(f.name)} | ${PRIO[f.priority] || cell(f.priority)} | ${cell(f.description)} |`)].join('\n'),
     '### J.2 Requisitos funcionales',
@@ -141,6 +158,10 @@ function requirementsAppendix(mvp) {
     list(r.businessRules, (x) => `- **${x.id}** ${cell(x.description)}`),
     '### J.4 Integraciones',
     list(r.integrations, (x) => `- **${x.id}${x.name ? ` · ${cell(x.name)}` : ''}** ${cell(x.purpose || x.description)}`),
+    '### J.5 Requisitos no funcionales',
+    r.nonFunctional?.length
+      ? ['| ID | Categoría | Requisito | Métrica / umbral |', '|---|---|---|---|', ...r.nonFunctional.map((x) => `| ${x.id} | ${cell(x.category) || '—'} | ${cell(x.description)} | ${cell(x.metric) || '—'} |`)].join('\n')
+      : '_No se registraron en la etapa MVP; ver la sección 10b del cuerpo._',
   ].join('\n\n');
 }
 
@@ -261,8 +282,9 @@ function buildDocumentMessages(kind, project, approved) {
 ## 8. Requisitos funcionales (agrupados por funcionalidad, citando los RF; el texto literal está en el Anexo J)
 ## 9. Reglas de negocio (cómo se agrupan, cómo interactúan y qué conflictos resuelven, citando los RN; el texto literal de cada regla está en el Anexo J: no lo copies)
 ## 10. Integraciones (citando los INT; el detalle está en el Anexo J)
+## 10b. Requisitos no funcionales (si el Anexo J.5 los trae, resúmelos y remite; si NO, transcribe aquí, con su código y su métrica, los que defina el documento base del cliente — es obligatorio si en cualquier parte del documento citas un código RNF)
 ## 11. Casos borde y comportamiento esperado
-## 12. Modelo de datos (explicación de cada entidad y relación)
+## 12. Modelo de datos (cómo se agrupan y relacionan las tablas y por qué, citando los BD; las columnas y TODAS las restricciones, incluidas las de cada descripción, están en el SQL del Anexo A: no las repitas)
 ## 13. Servicios / API (explicación de recursos, autenticación vs autorización)
 ## 14. Interfaz (pantallas, roles y navegación)
 ## 15. Criterios de aceptación del MVP (cómo se verifica que el MVP está terminado; la tabla completa está en el Anexo H)
@@ -296,6 +318,7 @@ function buildDocumentMessages(kind, project, approved) {
 REGLAS DEL ENTREGABLE (la IA que implementa SOLO recibe estos dos documentos):
 - No cites secciones del documento base ("§", "§§8.2", "documento base") ni menciones etapas, conversaciones o la herramienta con que se definió: escribe directamente el contenido de la decisión.
 - Usa exactamente los nombres de tablas, columnas, rutas, roles y códigos (RN, API, CU, CA...) de los datos aprobados; no inventes abreviaturas ni alias de rutas.${api ? `\n- La API vive bajo \`${api.baseUrl}\`: no propongas otro prefijo ni versión (nada de "/v1" si no está aprobado).` : ''}
+- Todo código que cites (RNF, datos de prueba, usuarios de prueba…) debe quedar DEFINIDO dentro de este documento: si no está en los datos aprobados, transcribe su contenido desde el documento base en la sección que corresponda; nunca dejes un código sin definir.
 - No repitas tablas que el sistema agrega como anexos (SQL, lista de endpoints, pruebas, supuestos): explica y remite al anexo o al código.
 - Si dos datos aprobados no calzan, quédate con el más reciente/específico y dilo en una línea en "Riesgos" o "Decisiones abiertas"; no dejes las dos versiones.${sc ? `\nArquitectura seleccionada: ${sc.name} — BD: ${sc.database}; Backend: ${sc.backend}; Frontend: ${sc.frontend}; Comunicación: ${sc.communication}.` : ''}
 Devuelve SOLO el Markdown con esta estructura (los anexos con SQL y tablas completas los agrega el sistema después, no los repitas):
@@ -331,7 +354,8 @@ function stripSourceRefs(md) {
 }
 
 function assemble(kind, body, approved, openIssues = []) {
-  let text = stripSourceRefs(body.trim());
+  // Los títulos del prompt llevan instrucciones entre paréntesis para la IA; en el entregable sobran
+  let text = stripSourceRefs(body.trim().replace(/^(#{2,3} \d+[a-z]?\.[^(\n]*?)\s*\([^\n]*\)\s*$/gm, '$1'));
   // Las instrucciones van justo después del título (o al inicio si la IA no puso título)
   const firstLine = text.split('\n')[0];
   text = /^#\s/.test(firstLine)
