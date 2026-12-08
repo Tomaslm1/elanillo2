@@ -259,6 +259,7 @@ describe('Cierre — consistencia, revisión consolidada y documentos finales', 
     jest
       .spyOn(ai, 'chat')
       .mockResolvedValueOnce('# TutorMatch — Especificación del producto\n## 1. Resumen\nTexto')
+      .mockResolvedValueOnce('## 9. Cómo funciona el producto\nGuía')
       .mockResolvedValueOnce('# TutorMatch — Arquitectura definitiva\n## 1. Resumen\nTexto');
     const gen = await as(owner).post(`/api/projects/${projectId}/documents/generate`);
     expect(gen.status).toBe(201);
@@ -270,12 +271,14 @@ describe('Cierre — consistencia, revisión consolidada y documentos finales', 
     expect(spec.text).toMatch(/CREATE TABLE "users"/);
     expect(spec.text).toMatch(/\/api\/sessions\/:id/);
 
-    expect(spec.text).toMatch(/### F.1 Reglas de cobertura/);
-    expect(spec.text).toMatch(/### F.2 Casos borde/);
+    expect(spec.text).toMatch(/### I.1 Reglas de cobertura/);
+    expect(spec.text).toMatch(/## Anexo C — Casos borde/);
+    // La guía de funcionamiento (segunda redacción) queda dentro del cuerpo, antes de los anexos
+    expect(spec.text.indexOf('## 9. Cómo funciona el producto')).toBeLessThan(spec.text.indexOf('## Anexo A'));
 
     const archDoc = await as(viewer).get(`/api/projects/${projectId}/documents/ARCHITECTURE/download`);
     expect(archDoc.text).toMatch(/DATABASE_URL/);
-    expect(archDoc.text).toMatch(/Patrón de partida elegido: \*\*SPA \+ API REST/);
+    expect(archDoc.text).toMatch(/\*\*Elegida: SPA \+ API REST/);
     expect(archDoc.text).not.toMatch(/\| Capa \| Tecnología \|/);
   });
 
