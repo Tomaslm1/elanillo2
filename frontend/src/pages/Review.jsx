@@ -170,7 +170,7 @@ export default function Review({ project, onChange }) {
             <p className="small muted">Todavía no se valida la consistencia con IA.</p>
           )}
           {crossIssues.some((i) => i.severity !== 'error') && (
-            <p className="small muted">Las sugerencias que no apliques no bloquean: quedan en la especificación (Anexo I) como decisión a implementar, con la corrección recomendada. Las validaciones siguientes no las vuelven a pedir: solo buscan contradicciones.</p>
+            <p className="small muted">Las sugerencias que no apliques no bloquean: quedan en la especificación (Anexo K) como decisión a implementar, con la corrección recomendada. Las validaciones siguientes no las vuelven a pedir: solo buscan contradicciones.</p>
           )}
           {crossIssues.length === 0 ? (
             <p className="small">Sin contradicciones detectadas.</p>
