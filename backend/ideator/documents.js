@@ -461,6 +461,52 @@ function authorizationMatrix(api) {
   ].join('\n\n');
 }
 
+/** Valor ilustrativo según el tipo y el nombre del parámetro (nunca inventa reglas: solo forma). */
+function sampleValue(p) {
+  const t = String(p.type || '').toLowerCase().split('|')[0].trim();
+  const name = String(p.name || '').toLowerCase();
+  const hint = `${p.validation || ''} ${p.description || ''}`;
+  if (t === 'uuid' || /(^|_)id$/.test(name)) {
+    // Un UUID distinto por nombre, para no sugerir que la clave de idempotencia y el recurso son el mismo valor
+    const n = [...name].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 0xfffffff, 7).toString(16).padStart(7, '0');
+    return `${n}0-5d4a-4c3b-9a8e-1f2d3c4b5a60`;
+  }
+  if (t === 'integer' || t === 'int') return name.includes('version') ? 3 : 1;
+  if (t === 'number' || t === 'decimal' || t === 'float') return 1;
+  if (t === 'boolean' || t === 'bool') return true;
+  if (t === 'date') return '2026-12-03';
+  if (t === 'datetime' || t === 'timestamp') return '2026-12-03T09:00:00-03:00';
+  if (t === 'object') return { '…': 'estructura según la descripción del parámetro' };
+  if (t === 'array') return ['… elementos según la descripción del parámetro'];
+  if (/correo|email/.test(name)) return 'usuario@ejemplo.cl';
+  if (/clave|password|contrasena/.test(name)) return '••••••••••••';
+  // Primer valor permitido que el contrato nombra ("Admite tomar, posponer…", "uno de `a`, `b`")
+  const tick = hint.match(/`([a-z][a-z0-9_]*)`/);
+  if (tick) return tick[1];
+  const admite = hint.match(/\b(?:[Aa]dmite|[Uu]no de|[Vv]alores?:?)\s+([a-z][a-z0-9_]*)\b/);
+  if (admite && !['solo', 'un', 'una', 'el', 'la', 'los', 'las', 'valores', 'hasta'].includes(admite[1])) return admite[1];
+  return `<${p.name}>`;
+}
+
+/** Ejemplo mínimo de solicitud HTTP con los parámetros obligatorios del contrato. */
+function requestExample(api, e) {
+  const req = (list) => (list || []).filter((x) => x.required);
+  let path = `${api.baseUrl}${e.path}`;
+  (e.params.path || []).forEach((p) => {
+    path = path.replace(new RegExp(`:${p.name}\\b`), String(sampleValue(p)));
+  });
+  const query = req(e.params.query).map((p) => `${encodeURIComponent(p.name)}=${encodeURIComponent(String(sampleValue(p)))}`);
+  const headers = req(e.params.headers).map((p) => `${p.name}: ${sampleValue(p)}`);
+  const bodyParams = req(e.params.body);
+  const binary = (e.params.body || []).some((p) => /binary|file|archivo/i.test(p.type));
+  const body = bodyParams.length && !binary ? JSON.stringify(Object.fromEntries(bodyParams.map((p) => [p.name, sampleValue(p)])), null, 2) : '';
+  if (!body && !query.length && !headers.length && !binary) return '';
+  const lines = [`${e.method} ${path}${query.length ? `?${query.join('&')}` : ''}`, ...headers];
+  if (binary) lines.push('Content-Type: multipart/form-data', '', `(partes del formulario: ${(e.params.body || []).map((p) => p.name).join(', ')})`);
+  else if (body) lines.push('Content-Type: application/json', '', body);
+  return `**Ejemplo mínimo de solicitud** (solo campos obligatorios; valores ilustrativos, las reglas son las de arriba):\n\n\`\`\`http\n${lines.join('\n')}\n\`\`\``;
+}
+
 function endpointDetails(api) {
   return api.endpoints
     .map((e) => {
@@ -478,6 +524,7 @@ function endpointDetails(api) {
         p(e.params.query, 'Query'),
         p(e.params.headers, 'Headers'),
         p(e.params.body, 'Body'),
+        requestExample(api, e),
         `**Respuestas:**\n${e.responses.map((r) => `- \`${r.status}\` ${r.description}`).join('\n')}`,
       ]
         .filter(Boolean)
@@ -743,7 +790,7 @@ function bodySections(kind, approved, part = 'main') {
     return [
       'Resumen de la arquitectura elegida y por qué (un párrafo: qué problema del producto resuelve el patrón; las alternativas descartadas están en el Anexo L, no las repitas)',
       'Vista general de componentes y comunicación (diagrama `mermaid` flowchart con cada proceso, almacenamiento y servicio externo aprobado; luego una tabla «Componente | Responsabilidad | Tecnología y versión | Dónde corre»)',
-      'Stack tecnológico (tabla «Capa | Tecnología | Versión» con TODAS las versiones aprobadas, una sola vez en el documento; plataformas, sistemas operativos y navegadores compatibles)',
+      'Stack tecnológico (tabla «Capa | Tecnología | Versión» con TODAS las versiones aprobadas, una sola vez en el documento; luego tabla «Plataforma | Versiones compatibles | Limitaciones» con sistemas operativos móviles, navegadores de escritorio y navegadores móviles —la página pública del resumen se abre en el teléfono del médico—, y las restricciones reales de notificaciones de cada una)',
       'Organización del backend (módulos, qué tablas y endpoints posee cada uno —por código—, y cómo se comunican: llamadas internas o transacciones compartidas)',
       'Clientes web y móvil (cómo consumen la API, dónde guardan la sesión, qué no guardan, y la limitación real de notificaciones por plataforma)',
       'Flujos críticos de punta a punta (para cada uno, un diagrama `mermaid` sequenceDiagram y 3 a 6 líneas: (a) una toma programada desde que se crea hasta el aviso al cuidador y la confirmación tardía; (b) la carga de un documento con extracción por IA y revisión humana; (c) la generación, apertura y revocación de un resumen compartido. Usa solo componentes, endpoints y tablas aprobados)',
@@ -752,7 +799,7 @@ function bodySections(kind, approved, part = 'main') {
       'Protección de datos y seguridad (qué se cifra, dónde están los secretos, qué no se registra en logs, respaldo, retención y eliminación: quién la ejecuta y qué pasa con originales, derivados, auditoría y copias de respaldo)',
       'Pruebas automatizadas y CI (frameworks por capa, qué corre en cada push y los comandos para correrlas en local)',
       'Riesgos técnicos y limitaciones conocidas',
-      'Pasos para levantar el proyecto desde cero (requisitos previos y comandos exactos, uno por línea, en un bloque de código)',
+      'Pasos para levantar el proyecto desde cero (requisitos previos —incluido el hardware del servidor de IA si aplica— y, en bloques de código separados y con comandos exactos: (a) servidor y web, (b) clientes móviles iOS y Android, (c) servicio de IA, (d) restaurar las semillas ficticias y avanzar el reloj de prueba, (e) correr las pruebas de cada capa; usa los comandos aprobados y, donde no haya uno aprobado, la convención del stack marcada «(convención)»)',
     ];
   }
   if (part === 'guide') {
@@ -771,6 +818,7 @@ function bodySections(kind, approved, part = 'main') {
     'Resultados esperados y métricas de éxito',
     `Alcance y clasificación de la entrega (tabla «Funcionalidad | Clasificación | Qué significa en esta entrega» usando F01… del Anexo ${A.requirements}.1, con clasificación exactamente una de: «P0 — se implementa», «P1 — ampliación no incluida», «Simulación», «Visión futura», «Excluido»; luego una línea con lo que NUNCA hace el producto)`,
     'Recorrido principal (narrativa breve por etapas, citando R01…; los pasos literales están en el Anexo A.0)',
+    'Privacidad, consentimiento y contexto normativo (qué datos son sensibles y por qué, cómo se separan consentimiento de cuenta, autorización del paciente y decisión de compartir, qué ocurre al retirar, archivar o pedir eliminación —citando las reglas RN—, y en 2 a 3 líneas el marco legal que el caso menciona con sus leyes, fechas de vigencia y la aclaración de que el ejercicio no acredita cumplimiento normativo)',
     ...(hasNonFunctional(approved) ? [] : ['Requisitos no funcionales (transcribe los del documento base con su código y métrica)']),
     'Datos de prueba (conjunto ficticio COMPLETO con sus identificadores; si el documento base trae uno, transcríbelo)',
     'Estrategia de pruebas (frameworks según la arquitectura, cómo se organizan, uso de reloj controlado y dobles de los proveedores externos; los casos están en el Anexo I)',

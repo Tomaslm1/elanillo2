@@ -106,3 +106,42 @@ describe('Arquitectura: decisiones legibles', () => {
     expect(doc).toMatch(/## Anexo O — Operación[\s\S]*### O\.3 Ambientes/);
   });
 });
+
+describe('Ejemplos de solicitud y secciones pedidas por el caso', () => {
+  test('cada endpoint con entrada trae un ejemplo mínimo con sus campos obligatorios', () => {
+    const api = {
+      ...F.API,
+      endpoints: [
+        {
+          id: 'API31', method: 'POST', path: '/tomas/:t/acciones', summary: 'Declara una toma', requiresAuth: true, roles: ['titular'],
+          params: {
+            path: [{ name: 't', type: 'uuid', required: true }],
+            headers: [{ name: 'Idempotency-Key', type: 'uuid', required: true }],
+            body: [
+              { name: 'accion', type: 'string', required: true, validation: 'Admite tomar, posponer u omitir.' },
+              { name: 'version', type: 'integer', required: true },
+              { name: 'motivo', type: 'string', required: false },
+            ],
+          },
+          responses: [{ status: 201, description: 'Creada' }, { status: 401, description: 'Sin sesión' }, { status: 403, description: 'Sin permiso' }, { status: 422, description: 'Inválida' }],
+        },
+      ],
+    };
+    const spec = documents.assemble('SPECIFICATION', '# X', approvedFrom({ API: api }));
+    const ex = spec.slice(spec.indexOf('**Ejemplo mínimo de solicitud**'));
+    expect(ex).toMatch(/```http\nPOST \/api\/tomas\/[0-9a-f-]{36}\/acciones\nIdempotency-Key: [0-9a-f-]{36}\nContent-Type: application\/json/);
+    expect(ex).toMatch(/"accion": "tomar",\n {2}"version": 3/);
+    expect(ex.slice(0, ex.indexOf('**Respuestas'))).not.toContain('motivo');
+    const [path, key] = [ex.match(/acciones/) && ex.match(/tomas\/([0-9a-f-]{36})/)[1], ex.match(/Idempotency-Key: (\S+)/)[1]];
+    expect(path).not.toBe(key);
+  });
+
+  test('la especificación pide privacidad y contexto normativo; la arquitectura, pasos completos y plataformas', () => {
+    const approved = approvedFrom();
+    const [spec] = documents.buildDocumentMessages('SPECIFICATION', { name: 'P' }, approved);
+    const [arch] = documents.buildDocumentMessages('ARCHITECTURE', { name: 'P' }, approved);
+    expect(spec.content).toMatch(/## \d+\. Privacidad, consentimiento y contexto normativo/);
+    expect(arch.content).toMatch(/clientes móviles iOS y Android[\s\S]*restaurar las semillas/);
+    expect(arch.content).toMatch(/navegadores móviles/);
+  });
+});
