@@ -227,6 +227,8 @@ input[aria-invalid='true'] { border-color: var(--alert); }
 .item-list h4 { margin-bottom: 0.5rem; }
 .item { position: relative; padding: 0.7rem; border: 1px solid var(--rule); border-radius: var(--r-md); margin-bottom: 0.5rem; }
 .item-remove { position: absolute; top: 0.3rem; right: 0.3rem; }
+/* Deja espacio arriba para el botón Quitar, así no tapa la primera etiqueta */
+.item:has(> .item-remove) { padding-top: 2.1rem; }
 .item p { margin: 0; }
 .bullets { margin: 0; padding-left: 1.1rem; }
 .table-wrap { overflow-x: auto; }
