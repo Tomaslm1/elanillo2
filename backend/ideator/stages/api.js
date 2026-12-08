@@ -1,7 +1,7 @@
 const { str, arr, bool, strList, withIds, ruleItem, slug } = require('../util');
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
-const STATUS_CODES = [200, 201, 202, 204, 400, 401, 403, 404, 409, 422, 429, 500, 502, 503];
+const STATUS_CODES = [200, 201, 202, 204, 400, 401, 403, 404, 409, 410, 413, 415, 422, 429, 500, 502, 503];
 
 function param(p) {
   return {
@@ -50,7 +50,14 @@ module.exports = {
     "responses": [{ "status": 200, "description": "string" }]
   }]
 }
-Reglas: si requiresAuth → incluir 401. Si hay roles o requiresMembership → incluir 403. Si la ruta lleva :id de un recurso que pertenece a alguien (proyecto, cuenta, pedido…) → requiresMembership true o una regla de "authorization" que valide propiedad/membresía, más 404.`,
+Reglas (el sistema las revisa automáticamente; cúmplelas TODAS en cada endpoint para no generar pendientes bloqueantes):
+- "status" solo puede ser uno de: ${STATUS_CODES.join(', ')}.
+- Toda respuesta incluye al menos un código 2xx. Un POST que crea un recurso responde 201.
+- Si requiresAuth → incluir 401. Si hay roles o requiresMembership → incluir 403. Si requiresAuth es false, roles debe ir vacío y requiresMembership false.
+- Si la ruta lleva :id de un recurso que pertenece a alguien (proyecto, cuenta, paciente…) → requiresMembership true o una regla de "authorization" que valide propiedad/membresía, más 404.
+- Cada parámetro de la ruta (":p", ":d", …) se documenta en params.path con el mismo nombre.
+- POST, PUT y PATCH SIEMPRE documentan params.body (al menos un campo) e incluyen 400 o 422 para errores de validación.
+- Cada tabla del modelo de datos aprobado se usa en al menos un endpoint ("entity"), salvo tablas internas que lo justifiquen.`,
   endpointKey,
 
   empty() {
