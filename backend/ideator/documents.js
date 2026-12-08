@@ -323,6 +323,22 @@ function appendix(kind, approved, openIssues) {
   ].join('\n\n');
 }
 
+/**
+ * Códigos que las decisiones aprobadas citan pero que ningún anexo define
+ * (datos y escenarios de prueba que vienen del caso: MED01, EX02, E06…).
+ * Solo el cuerpo puede definirlos, así que se le piden uno por uno: si la IA
+ * los omite, el entregable queda con referencias rotas.
+ */
+function codesToDefine(approved) {
+  const text = JSON.stringify(Object.fromEntries(Object.entries(approved).map(([k, v]) => [k, v?.data])));
+  const defined = new Set([...text.matchAll(/"id":\s*"([^"]+)"/g)].map((m) => m[1]));
+  const family = (c) => c.match(/^[A-Z]+/)[0];
+  const definedFamilies = new Set([...defined].filter((c) => /^[A-Z]+-?\d/.test(c)).map(family));
+  const cited = new Set([...text.matchAll(/\b([A-Z]{1,4}\d{2,3})\b/g)].map((m) => m[1]));
+  // S01…: supuestos (Anexo E los numera); el resto de familias con ids aprobados ya tiene su anexo
+  return [...cited].filter((c) => !defined.has(c) && !definedFamilies.has(family(c)) && family(c) !== 'S').sort();
+}
+
 /** Secciones del cuerpo que redacta la IA: solo lo que los anexos NO dicen (el detalle vive en los anexos). */
 function bodyStructure(kind, project, approved) {
   const sections =
@@ -393,6 +409,7 @@ function buildDocumentMessages(kind, project, approvedRaw) {
     .join('\n\n');
   const sc = SCENARIOS.find((s) => s.id === approved.ARCHITECTURE?.data.selectedId);
   const api = approved.API?.data;
+  const toDefine = codesToDefine(approved);
 
   const structure = bodyStructure(kind, project, approved);
 
@@ -403,7 +420,7 @@ function buildDocumentMessages(kind, project, approvedRaw) {
 REGLAS DEL ENTREGABLE (la IA que implementa SOLO recibe estos dos documentos):
 - No cites secciones del documento base ("§", "§§8.2", "documento base") ni menciones etapas, conversaciones o la herramienta con que se definió: escribe directamente el contenido de la decisión.
 - Usa exactamente los nombres de tablas, columnas, rutas, roles y códigos (RN, API, CU, CA...) de los datos aprobados; no inventes abreviaturas ni alias de rutas.${api ? `\n- La API vive bajo \`${api.baseUrl}\`: no propongas otro prefijo ni versión (nada de "/v1" si no está aprobado).` : ''}
-- Todo código que cites (RNF, datos de prueba, usuarios de prueba…) debe quedar DEFINIDO dentro de este documento: si no está en los datos aprobados, transcribe su contenido desde el documento base en la sección que corresponda; nunca dejes un código sin definir.
+- Todo código que cites (RNF, datos de prueba, usuarios de prueba…) debe quedar DEFINIDO dentro de este documento: si no está en los datos aprobados, transcribe su contenido desde el documento base en la sección que corresponda; nunca dejes un código sin definir.${kind === 'SPECIFICATION' && toDefine.length ? `\n- Los anexos citan estos códigos y ninguno los define: defínelos TODOS en «Datos de prueba» (cada uno con su identificador y su contenido, tomados del documento base), aunque tengas que acortar otras secciones: ${toDefine.join(', ')}.` : ''}
 - UNA SOLA VERSIÓN DE CADA DECISIÓN: los anexos (que agrega el sistema) traen el texto aprobado literal de reglas, requisitos, endpoints, pantallas, SQL, supuestos y capacidades. En el cuerpo NO los copies ni los parafrasees: explica cómo encajan, por qué, y cita el código (RN19, API33, UI04). Una regla escrita dos veces termina diciendo dos cosas distintas.
 - Sé breve: el cuerpo completo debe caber en unos ${kind === 'SPECIFICATION' ? '8.000' : '6.000'} caracteres. Lo que sobra es ruido para quien implementa. Si una sección queda cubierta por un anexo, escribe solo lo que el anexo NO dice (cómo encaja, qué conflicto resuelve, qué orden seguir) en 2 a 5 líneas y remite; nunca la resumas.${kind === 'ARCHITECTURE' ? '\n- NO repitas la Especificación del producto (problema, usuarios, reglas, endpoints, pantallas, casos borde, datos de prueba, criterios): cita sus códigos. Cada dato fijo (versiones, plazos, matrices) se escribe UNA sola vez en este documento, en la sección que le corresponde; en las demás se cita.\n- NO repitas tus propios anexos: identidad, sesión, permisos, Docker, despliegue, ambientes y observabilidad están en el Anexo M; archivos, tareas de fondo, avisos, IA y documentos, en el Anexo N; las variables, en el Anexo L. El cuerpo no tiene secciones para esos temas: nómbralos solo donde otra sección los necesite, citando el anexo, sin volver a enunciar la decisión, sus plazos ni sus cifras.' : '\n- El cuerpo NO tiene secciones para casos de uso, reglas, integraciones, casos borde, modelo de datos, API, pantallas ni criterios de aceptación: viven en los anexos, y el sistema agrega al final un mapa de dónde está cada cosa. No los resumas en otras secciones.\n- En el alcance, lo que queda fuera del MVP o diferido va en UNA línea con sus códigos y nombres; su descripción ya está en el Anexo J.1.'}
 - Los pasos del recorrido principal se citan como R01, R02… (Anexo J.0).
