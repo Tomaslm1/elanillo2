@@ -220,7 +220,7 @@ function appendix(kind, approved, openIssues) {
   return [
     '## Anexo A — Stack seleccionado',
     sc
-      ? `| Capa | Tecnología |\n|---|---|\n| Base de datos | ${sc.database} |\n| Backend | ${sc.backend} |\n| Frontend | ${sc.frontend} |\n| Comunicación | ${sc.communication} |`
+      ? `Escenario base: **${sc.name}**. Es el punto de partida: las decisiones aprobadas de este documento y de la especificación lo precisan y **mandan si difieren**${api ? ` (por ejemplo, la API vive bajo \`${api.baseUrl}\`)` : ''}.\n\n| Capa | Tecnología |\n|---|---|\n| Base de datos | ${sc.database} |\n| Backend | ${sc.backend} |\n| Frontend | ${sc.frontend} |\n| Comunicación | ${sc.communication} |`
       : '_Sin escenario seleccionado._',
     '## Anexo B — Variables de entorno',
     arch?.operations.envVars.length
