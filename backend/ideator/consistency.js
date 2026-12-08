@@ -14,7 +14,7 @@ const { str, arr } = require('./util');
 
 const STAGE_KEYS = STAGES.map((s) => s.key);
 const MAX_ISSUES = 6;
-// Correcciones por observación: la etapa donde nace el problema y, solo si es imprescindible, una más.
+// Correcciones por observación: todas las etapas que deben cambiar (p. ej. API + Frontend), máximo 2.
 // Menos etapas = menos llamadas a la IA al aplicarlas (cada etapa con cambios es una llamada de 2-4 min).
 const MAX_FIX_STAGES = 2;
 
@@ -121,11 +121,12 @@ function versionsKey(approved) {
 function buildConsistencyMessages(project, approved, previous = []) {
   const data = STAGES.filter((s) => approved[s.key]).map((s) => `### ${s.title}\n${JSON.stringify(approved[s.key].data)}`).join('\n\n');
   const errorRule = project.brief
-    ? `"error" (bloquea la generación de documentos) SOLO en dos casos:
-  (a) un caso de uso, escenario, regla, caso borde o criterio de aceptación EXPLÍCITO del documento base no se puede cumplir con lo aprobado; cita la sección del documento base;
-  (b) una etapa usa algo que NO EXISTE en la etapa de la que depende (una pantalla llama a un endpoint inexistente, un endpoint usa una tabla o rol inexistente, una funcionalidad del MVP no tiene ningún endpoint ni pantalla).
-Todo lo demás es "warning": datos que conviene agregar a una respuesta, contratos que conviene precisar, mejoras de diseño o detalles que se resuelven al implementar.`
-    : `"error" (bloquea la generación de documentos) SOLO cuando el producto no se puede construir como está definido: una etapa usa algo que NO EXISTE en la etapa de la que depende, o una funcionalidad del MVP no tiene cómo realizarse. Todo lo demás es "warning".`;
+    ? `"error" (bloquea la generación de documentos) SOLO si hay una CONTRADICCIÓN REAL entre cosas ya escritas:
+  (a) dos etapas aprobadas dicen cosas opuestas (la BD permite algo que la API o una regla prohíbe, o al revés);
+  (b) lo aprobado dice lo CONTRARIO de una regla, caso de uso o caso borde EXPLÍCITO del documento base; cita la sección;
+  (c) una etapa usa algo que NO EXISTE en la etapa de la que depende (una pantalla llama a un endpoint inexistente, un endpoint usa una tabla o rol inexistente).
+Lo que FALTA no es error: una opción, botón, campo, caso o recorrido que todavía no está definido (aunque el documento base lo sugiera) es "warning". También son "warning" los contratos que conviene precisar, las mejoras de diseño y los detalles que se resuelven al implementar. Ante la duda, "warning".`
+    : `"error" (bloquea la generación de documentos) SOLO si hay una CONTRADICCIÓN REAL: dos etapas dicen cosas opuestas, o una etapa usa algo que NO EXISTE en la etapa de la que depende. Lo que falta o conviene mejorar es "warning".`;
   const prev = arr(previous).filter((i) => i && i.message);
   const previousBlock = prev.length
     ? `\n\nREVISIÓN ANTERIOR (el equipo pudo haber aplicado correcciones desde entonces):\n${prev
@@ -137,7 +138,7 @@ Todo lo demás es "warning": datos que conviene agregar a una respuesta, contrat
       role: 'system',
       content: `Eres un revisor técnico. Compara las decisiones de todas las etapas de un proyecto y detecta CONTRADICCIONES entre ellas${project.brief ? ' y con el documento base del cliente' : ''} (ej: un rol definido en el problema que no existe en la BD/API/pantallas, una pantalla para una funcionalidad fuera del MVP, una entidad sin uso, una arquitectura que no soporta lo definido, reglas de negocio que no se reflejan en los datos).
 ESCRIBE CORTO Y SIMPLE: el equipo lee esto en voz alta. "message": máximo 2 frases, sin códigos internos (nada de "BD18", "T01", "UI16"), explicado por lo que le pasa al usuario (ej.: "Si cambia la hora, Jorge podría recibir dos avisos por la misma toma y se descontaría el remedio dos veces"); al final, entre paréntesis, la sección del documento base si aplica.
-Para CADA observación, recomienda cómo corregirla en "fixes": corrige SOLO en la etapa donde nace el problema (la más temprana que está mal); agrega una segunda etapa únicamente si sin ella la corrección no se puede cumplir (máximo ${MAX_FIX_STAGES}). Las etapas posteriores se vuelven a aprobar y heredan el cambio, no hace falta repetirlo en cada una. "change": 1 o 2 frases, una instrucción concreta (qué agregar, quitar o cambiar, con el nombre real de la tabla, endpoint o pantalla). Cuida que la corrección no cree una contradicción nueva (por ejemplo, un campo "siempre presente" que en algún caso no existe).
+Para CADA observación, recomienda cómo corregirla en "fixes": incluye TODAS las etapas que deben cambiar para que el problema quede resuelto de una vez (máximo ${MAX_FIX_STAGES}): si el servicio y la pantalla tienen que cambiar, incluye API y FRONTEND en la misma observación; no dejes la mitad para otra ronda. No incluyas etapas que ya cumplen. "change": 1 o 2 frases, una instrucción concreta (qué agregar, quitar o cambiar, con el nombre real de la tabla, endpoint o pantalla). Cuida que la corrección no cree una contradicción nueva (por ejemplo, un campo "siempre presente" que en algún caso no existe).
 SEVERIDAD:
 ${errorRule}
 Responde SOLO un JSON: {"issues":[{"severity":"error|warning","stages":["${STAGE_KEYS.join('|')}"],"message":"en español: qué no calza y por qué importa","fixes":[{"stage":"${STAGE_KEYS.join('|')}","change":"qué cambiar en esa etapa"}]}]}.
