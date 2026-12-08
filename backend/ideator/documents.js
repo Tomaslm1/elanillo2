@@ -107,9 +107,18 @@ function namingRule(api) {
  * idempotencia…) va tal cual; solo se agregan valores por defecto para lo
  * que el equipo NO definió, así quien implemente no inventa un formato por ruta.
  */
+/**
+ * ¿El equipo ya fijó su formato de error en algún lugar de la API aprobada
+ * (autenticación, supuestos o respuestas)? Si es así, el formato por defecto
+ * no se agrega: dos formatos distintos son una contradicción en el entregable.
+ */
+const ERROR_FORMAT = /formato de error|cuerpo de error|\berror(?:es)?\s*[=:{(]|\b(?:un|el|todo|cada)\s+error\s+(?:devuelve|responde|tiene|usa|lleva)\b|\\?"c[oó]digo\\?"\s*:|\bc[oó]digo,\s*mensaje\b/i;
+function definesErrorFormat(api) {
+  return ERROR_FORMAT.test(JSON.stringify(api || {}));
+}
+
 function apiConventions(api) {
-  const approvedText = `${api.auth?.scheme || ''} ${api.auth?.description || ''}`;
-  const definesErrors = /error\s*[=:{(]|formato de error|cuerpo de error/i.test(approvedText);
+  const definesErrors = definesErrorFormat(api);
   return [
     '**Contrato común a todos los endpoints** (aplica salvo que un endpoint diga otra cosa):',
     `- Todas las rutas cuelgan de \`${api.baseUrl}\`.`,
@@ -212,7 +221,7 @@ function requirementsAppendix(mvp) {
     '### J.5 Requisitos no funcionales',
     r.nonFunctional?.length
       ? ['| ID | Categoría | Requisito | Métrica / umbral |', '|---|---|---|---|', ...r.nonFunctional.map((x) => `| ${x.id} | ${cell(x.category) || '—'} | ${cell(x.description)} | ${cell(x.metric) || '—'} |`)].join('\n')
-      : '_No se registraron en la etapa MVP; ver la sección 10b del cuerpo._',
+      : '_No se registraron en la etapa MVP; ver la sección «Requisitos no funcionales» del cuerpo._',
   ].join('\n\n');
 }
 
@@ -293,7 +302,7 @@ function appendix(kind, approved, openIssues) {
   return [
     '## Anexo K — Arquitectura elegida',
     sc
-      ? `Patrón de partida elegido: **${patternName(sc)}**. Es el patrón general; las tecnologías y proveedores concretos (incluido dónde corre cada servicio externo) son los de las secciones 3 a 7 y los anexos de este documento, y mandan sobre el nombre del patrón${api ? `. La API vive bajo \`${api.baseUrl}\`` : ''}.`
+      ? `Patrón de partida elegido: **${patternName(sc)}**. Es el patrón general; las tecnologías y proveedores concretos (incluido dónde corre cada servicio externo) son los de las secciones 3 a 5 y los anexos de este documento, y mandan sobre el nombre del patrón${api ? `. La API vive bajo \`${api.baseUrl}\`` : ''}.`
       : '_Sin escenario seleccionado._',
     '## Anexo L — Variables de entorno',
     arch?.operations.envVars.length
@@ -314,6 +323,69 @@ function appendix(kind, approved, openIssues) {
   ].join('\n\n');
 }
 
+/** Secciones del cuerpo que redacta la IA: solo lo que los anexos NO dicen (el detalle vive en los anexos). */
+function bodyStructure(kind, project, approved) {
+  const sections =
+    kind === 'SPECIFICATION'
+      ? [
+          'Resumen (qué es, para quién y qué entrega el MVP, en un párrafo)',
+          'Problema, contexto y necesidad',
+          'Usuarios objetivo (características y expectativas)',
+          'Resultados esperados y métricas de éxito',
+          'Alcance del MVP (qué entra, con prioridad; lo fuera del MVP y lo diferido en una sola línea con sus códigos)',
+          'Recorrido principal (narrativa breve; los pasos literales están en el Anexo J.0)',
+          ...(hasNonFunctional(approved) ? [] : ['Requisitos no funcionales (transcribe los del documento base con su código y métrica)']),
+          'Datos de prueba (conjunto ficticio COMPLETO con sus identificadores; si el documento base trae uno, transcríbelo)',
+          'Estrategia de pruebas (frameworks según la arquitectura y cómo se organizan; los casos están en el Anexo F)',
+        ]
+      : [
+          'Resumen de la arquitectura elegida y por qué (un párrafo; sin tablas de puntaje de las descartadas)',
+          'Componentes y comunicación (incluye diagrama `mermaid` flowchart)',
+          'Base de datos (motor, versión, extensiones, migraciones; el esquema está en la Especificación, Anexo A)',
+          'Backend (lenguaje, framework, versiones y estructura de módulos)',
+          'Frontend (web y móvil si aplica: framework, versiones, cómo consume la API)',
+          'Concurrencia, versiones e idempotencia',
+          'Protección de datos y seguridad',
+          'Pruebas automatizadas y CI (frameworks, cómo se corren, qué corre en cada push)',
+          'Riesgos técnicos',
+          'Pasos para levantar el proyecto desde cero (comandos exactos, uno por línea, en un bloque de código)',
+        ];
+  return [`# ${project.name} — ${TITLES[kind]}`, ...sections.map((t, i) => `## ${i + 1}. ${t}`)].join('\n');
+}
+
+function hasNonFunctional(approved) {
+  return Boolean(approved.MVP?.data?.requirements?.nonFunctional?.length);
+}
+
+/** Mapa fijo de dónde está cada tema: reemplaza las secciones del cuerpo que solo remitían a un anexo. */
+function annexMap(kind, approved) {
+  const rows =
+    kind === 'SPECIFICATION'
+      ? [
+          ['Casos de uso', 'Anexo G'],
+          ['Funcionalidades (dentro y fuera del MVP)', 'Anexo J.1'],
+          ['Requisitos funcionales y reglas de negocio', 'Anexos J.2 y J.3'],
+          ['Integraciones', 'Anexo J.4'],
+          ['Requisitos no funcionales', hasNonFunctional(approved) ? 'Anexo J.5' : 'Sección «Requisitos no funcionales»'],
+          ['Modelo de datos (SQL)', 'Anexo A'],
+          ['Endpoints y contrato común', 'Anexo C'],
+          ['Pantallas y navegación', 'Anexos D y B'],
+          ['Casos borde y pruebas', 'Anexo F'],
+          ['Criterios de aceptación', 'Anexo H'],
+          ['Supuestos', 'Anexo E'],
+          ['Decisiones de la revisión final', 'Anexo I'],
+          ['Tecnologías, autenticación, despliegue y operación', 'Arquitectura definitiva'],
+        ]
+      : [
+          ['Patrón elegido', 'Anexo K'],
+          ['Variables de entorno', 'Anexo L'],
+          ['Identidad, sesión, permisos, Docker, despliegue, ambientes y observabilidad', 'Anexo M'],
+          ['Archivos, tareas de fondo, avisos, IA y documentos', 'Anexo N'],
+          ['Esquema SQL, endpoints, pantallas, reglas y criterios', 'Especificación del producto (Anexo O)'],
+        ];
+  return ['## Dónde está cada cosa', '', '| Tema | Dónde |', '|---|---|', ...rows.map(([a, b]) => `| ${a} | ${b} |`)].join('\n');
+}
+
 function buildDocumentMessages(kind, project, approvedRaw) {
   const approved = withFlowCodes(approvedRaw);
   const data = Object.entries(approved)
@@ -322,41 +394,7 @@ function buildDocumentMessages(kind, project, approvedRaw) {
   const sc = SCENARIOS.find((s) => s.id === approved.ARCHITECTURE?.data.selectedId);
   const api = approved.API?.data;
 
-  const structure =
-    kind === 'SPECIFICATION'
-      ? `# ${project.name} — ${TITLES.SPECIFICATION}
-## 1. Resumen (qué es, para quién y qué entrega el MVP, en un párrafo)
-## 2. Problema, contexto y necesidad
-## 3. Usuarios objetivo (características y expectativas)
-## 4. Resultados esperados y métricas de éxito
-## 5. Alcance del MVP (dentro / fuera / diferido, con prioridad; lo diferido debe quedar explícito)
-## 6. Recorrido principal (narrativa breve; los pasos literales están en el Anexo J.0)
-## 7. Casos de uso (cómo se relacionan; el detalle está en el Anexo G)
-## 8. Requisitos y reglas de negocio (cómo se agrupan, cómo interactúan y qué conflictos resuelven, citando RF y RN; el texto literal está en el Anexo J: no lo copies)
-## 9. Requisitos no funcionales (si el Anexo J.5 los trae, remite; si no, transcribe aquí los del documento base con su código y métrica)
-## 10. Integraciones (citando los INT)
-## 11. Casos borde (cómo se agrupan, citando los CB; el comportamiento literal está en el Anexo F.2)
-## 12. Modelo de datos (cómo se agrupan y relacionan las tablas, citando los BD; columnas y restricciones en el Anexo A)
-## 13. Servicios / API (recursos, autenticación vs autorización, citando los API; el contrato está en el Anexo C)
-## 14. Interfaz (pantallas por rol y flujo, citando los UI; detalle en los Anexos B y D)
-## 15. Criterios de aceptación del MVP (cómo se verifica que está terminado; la tabla está en el Anexo H)
-## 16. Datos de prueba (conjunto ficticio COMPLETO con sus identificadores; si el documento base trae uno, transcríbelo)
-## 17. Estrategia de pruebas (frameworks según la arquitectura y cómo se organizan; los casos están en el Anexo F)`
-      : `# ${project.name} — ${TITLES.ARCHITECTURE}
-## 1. Resumen de la arquitectura elegida y por qué (un párrafo; sin tablas de puntaje de las descartadas)
-## 2. Componentes y comunicación (incluye diagrama \`mermaid\` flowchart)
-## 3. Base de datos (motor, versión, extensiones, migraciones; el esquema está en la Especificación, Anexo A)
-## 4. Backend (lenguaje, framework, versiones y estructura de módulos)
-## 5. Frontend (web y móvil si aplica: framework, versiones, cómo consume la API)
-## 6. Autenticación, sesión y autorización (el flujo paso a paso; la decisión literal está en el Anexo M)
-## 7. Archivos, tareas de fondo, notificaciones, IA/servicios externos y documentos (cómo se implementa cada capacidad del Anexo N, sin repetir su texto)
-## 8. Concurrencia, versiones e idempotencia
-## 9. Protección de datos y seguridad
-## 10. Despliegue, ambientes y variables (cómo se construye y despliega; la lista de variables está en el Anexo L)
-## 11. Observabilidad (logs, métricas, alertas)
-## 12. Pruebas automatizadas y CI (frameworks, cómo se corren, qué corre en cada push)
-## 13. Riesgos técnicos
-## 14. Pasos para levantar el proyecto desde cero (comandos exactos, uno por línea, en un bloque de código)`;
+  const structure = bodyStructure(kind, project, approved);
 
   return [
     {
@@ -367,7 +405,7 @@ REGLAS DEL ENTREGABLE (la IA que implementa SOLO recibe estos dos documentos):
 - Usa exactamente los nombres de tablas, columnas, rutas, roles y códigos (RN, API, CU, CA...) de los datos aprobados; no inventes abreviaturas ni alias de rutas.${api ? `\n- La API vive bajo \`${api.baseUrl}\`: no propongas otro prefijo ni versión (nada de "/v1" si no está aprobado).` : ''}
 - Todo código que cites (RNF, datos de prueba, usuarios de prueba…) debe quedar DEFINIDO dentro de este documento: si no está en los datos aprobados, transcribe su contenido desde el documento base en la sección que corresponda; nunca dejes un código sin definir.
 - UNA SOLA VERSIÓN DE CADA DECISIÓN: los anexos (que agrega el sistema) traen el texto aprobado literal de reglas, requisitos, endpoints, pantallas, SQL, supuestos y capacidades. En el cuerpo NO los copies ni los parafrasees: explica cómo encajan, por qué, y cita el código (RN19, API33, UI04). Una regla escrita dos veces termina diciendo dos cosas distintas.
-- Sé breve: el cuerpo completo debe caber en unos ${kind === 'SPECIFICATION' ? '12.000' : '9.000'} caracteres. Lo que sobra es ruido para quien implementa. Si una sección queda cubierta por un anexo, escribe solo lo que el anexo NO dice (cómo encaja, qué conflicto resuelve, qué orden seguir) en 2 a 5 líneas y remite; nunca la resumas.${kind === 'ARCHITECTURE' ? '\n- NO repitas la Especificación del producto (problema, usuarios, reglas, endpoints, pantallas, casos borde, datos de prueba, criterios): cita sus códigos. Cada dato fijo (versiones, plazos, matrices) se escribe UNA sola vez en este documento, en la sección que le corresponde; en las demás se cita.\n- NO repitas tus propios anexos: el Anexo M ya trae identidad, sesión, permisos, Docker, despliegue, ambientes y observabilidad, y el Anexo N cada capacidad (archivos, tareas, avisos, IA, documentos). Las secciones 6, 7, 10 y 11 dicen solo CÓMO se implementa (componentes, librerías, quién llama a quién, en qué orden) y remiten al anexo; nunca vuelven a enunciar la decisión, sus plazos ni sus cifras.' : '\n- Las secciones 7 a 15 tienen como máximo un párrafo de 4 líneas cada una: cómo encajan las piezas y qué conflicto resuelven, citando códigos. El detalle vive en los anexos.'}
+- Sé breve: el cuerpo completo debe caber en unos ${kind === 'SPECIFICATION' ? '8.000' : '6.000'} caracteres. Lo que sobra es ruido para quien implementa. Si una sección queda cubierta por un anexo, escribe solo lo que el anexo NO dice (cómo encaja, qué conflicto resuelve, qué orden seguir) en 2 a 5 líneas y remite; nunca la resumas.${kind === 'ARCHITECTURE' ? '\n- NO repitas la Especificación del producto (problema, usuarios, reglas, endpoints, pantallas, casos borde, datos de prueba, criterios): cita sus códigos. Cada dato fijo (versiones, plazos, matrices) se escribe UNA sola vez en este documento, en la sección que le corresponde; en las demás se cita.\n- NO repitas tus propios anexos: identidad, sesión, permisos, Docker, despliegue, ambientes y observabilidad están en el Anexo M; archivos, tareas de fondo, avisos, IA y documentos, en el Anexo N; las variables, en el Anexo L. El cuerpo no tiene secciones para esos temas: nómbralos solo donde otra sección los necesite, citando el anexo, sin volver a enunciar la decisión, sus plazos ni sus cifras.' : '\n- El cuerpo NO tiene secciones para casos de uso, reglas, integraciones, casos borde, modelo de datos, API, pantallas ni criterios de aceptación: viven en los anexos, y el sistema agrega al final un mapa de dónde está cada cosa. No los resumas en otras secciones.\n- En el alcance, lo que queda fuera del MVP o diferido va en UNA línea con sus códigos y nombres; su descripción ya está en el Anexo J.1.'}
 - Los pasos del recorrido principal se citan como R01, R02… (Anexo J.0).
 - Si dos datos aprobados no calzan, quédate con el más específico y dilo en una línea en "Riesgos técnicos"; no dejes las dos versiones.${sc ? `\nArquitectura seleccionada: ${patternName(sc)}. Es solo el patrón general: las tecnologías, proveedores y despliegue concretos salen de las decisiones aprobadas (ARCHITECTURE: auth, operations, capabilities, compatibility, assumptions); no agregues tecnologías que no estén aprobadas.` : ''}
 Devuelve SOLO el Markdown con esta estructura (los anexos con SQL y tablas completas los agrega el sistema después, no los repitas):
@@ -426,7 +464,7 @@ function assemble(kind, body, approvedRaw, openIssues = []) {
   text = /^#\s/.test(firstLine)
     ? `${firstLine}\n\n${implementerNotes(kind, approved)}\n${text.slice(firstLine.length)}`
     : `${implementerNotes(kind, approved)}\n\n${text}`;
-  return `${text}\n\n---\n\n${stripSourceRefs(appendix(kind, approved, openIssues))}\n`;
+  return `${text}\n\n${annexMap(kind, approved)}\n\n---\n\n${stripSourceRefs(appendix(kind, approved, openIssues))}\n`;
 }
 
 module.exports = { TITLES, buildDocumentMessages, assemble, endpointsTable, implementerNotes, stripSourceRefs, stripCaseSections, withFlowCodes };
