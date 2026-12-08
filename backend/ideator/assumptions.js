@@ -17,7 +17,7 @@
  * Regla: un supuesto de impacto ALTO sin confirmar es BLOQUEANTE. Así la
  * IA puede proponer, pero nunca decide sola algo que cambia el producto.
  */
-const { str, arr, bool, withIds, ruleItem } = require('./util');
+const { str, arr, bool, withIds, ruleItem, code } = require('./util');
 
 const IMPACTS = ['low', 'medium', 'high'];
 const IMPACT_LABEL = { low: 'bajo', medium: 'medio', high: 'alto' };
@@ -79,12 +79,12 @@ function assumptionsMarkdown(approved, stages) {
   stages.forEach((s) => {
     arr(approved[s.key]?.data?.assumptions).forEach((a) => {
       rows.push(
-        `| ${s.title} | ${a.text.replace(/\|/g, '/')} | ${(a.reason || '—').replace(/\|/g, '/')} | ${IMPACT_LABEL[a.impact]} | ${a.confirmed ? 'Sí' : 'No'} | ${a.source === 'user' ? 'Equipo' : 'IA (revisado por el equipo)'} |`
+        `| ${code(a.id) || '—'} | ${s.title} | ${a.text.replace(/\|/g, '/')} | ${(a.reason || '—').replace(/\|/g, '/')} | ${IMPACT_LABEL[a.impact]} | ${a.confirmed ? 'Sí' : 'No'} | ${a.source === 'user' ? 'Equipo' : 'IA (revisado por el equipo)'} |`
       );
     });
   });
   if (!rows.length) return '_No se registraron supuestos: todas las decisiones fueron explícitas._';
-  return ['| Área | Supuesto | Justificación | Impacto | Confirmado | Propuesto por |', '|---|---|---|---|---|---|', ...rows].join('\n');
+  return ['| ID | Área | Supuesto | Justificación | Impacto | Confirmado | Propuesto por |', '|---|---|---|---|---|---|---|', ...rows].join('\n');
 }
 
 module.exports = { IMPACTS, SCHEMA, normalizeAssumptions, assumptionRules, withAssumptions, assumptionsMarkdown };

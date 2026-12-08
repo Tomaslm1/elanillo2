@@ -34,4 +34,10 @@ function ruleItem(key, label, type = 'blocking') {
   return { id: `rule:${key}`, label, type, status: 'pending', source: 'rule' };
 }
 
-module.exports = { shortId, str, arr, bool, strList, withIds, slug, ruleItem };
+/** Código legible que el equipo usa para citar (API01, CB36, SBD02, BORDE-ANEXOS); '' si es un id interno generado. */
+function code(id) {
+  const s = String(id || '');
+  return /^[A-Z][A-Z0-9]*(?:[-_][A-Z0-9]+)*$/.test(s) && /[0-9]|-/.test(s) ? s : '';
+}
+
+module.exports = { shortId, str, arr, bool, strList, withIds, slug, ruleItem, code };

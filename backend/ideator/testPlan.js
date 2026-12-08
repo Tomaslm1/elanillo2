@@ -22,7 +22,7 @@
  * especificación lo incluye como Anexo F, para que la IA que implemente el
  * producto escriba esas pruebas automatizadas.
  */
-const { arr } = require('./util');
+const { arr, code } = require('./util');
 
 const STATUS_SCENARIO = {
   200: 'Solicitud válida',
@@ -104,10 +104,10 @@ function buildTestPlan(approved = {}) {
 
   // ── Funcionales ────────────────────────────────────────────────────────
   if (arr(mvp?.mainFlow).length) {
-    const steps = mvp.mainFlow.map((s, i) => `${i + 1}) ${s.actor ? `${s.actor}: ` : ''}${s.action}`).join(' ');
+    const steps = mvp.mainFlow.map((s, i) => `${code(s.id) || i + 1}) ${s.actor ? `${s.actor}: ` : ''}${s.action}`).join(' ');
     f('Recorrido principal', 'MVP', `De punta a punta: ${steps}`, 'El usuario completa el recorrido y obtiene el valor principal; los datos quedan guardados');
   }
-  arr(mvp?.edgeCases).forEach((c) => f('Casos borde', 'MVP', c.scenario, c.expectedBehavior || 'Comportamiento por definir'));
+  arr(mvp?.edgeCases).forEach((c) => f('Casos borde', 'MVP', `${code(c.id) ? `${code(c.id)} · ` : ''}${c.scenario}`, c.expectedBehavior || 'Comportamiento por definir'));
 
   arr(api?.endpoints).forEach((e) => {
     const route = `${e.method} ${api.baseUrl || ''}${e.path}`;

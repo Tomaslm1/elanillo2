@@ -25,14 +25,15 @@ module.exports = {
     'Ahora definamos el MVP. Puedo proponerte uno a partir del problema aprobado (botón "Generar propuesta"), o lo conversamos: si tuvieras que lanzar algo útil en pocas semanas, ¿qué es lo mínimo que tu usuario necesita poder hacer?',
   generatable: true,
   goal:
-    'Acotar el MVP (funcionalidades dentro/fuera con prioridad MoSCoW), definir el recorrido principal paso a paso vinculado a esas funcionalidades, describir los CASOS DE USO (actor, precondición, pasos y resultado observable), registrar requisitos funcionales, reglas de negocio e integraciones, definir CRITERIOS DE ACEPTACIÓN verificables (qué se prueba y qué resultado se espera), y preguntar ACTIVAMENTE por casos borde: falta de información, datos inválidos, acciones que no se pueden completar, permisos insuficientes, recursos inexistentes y dependencias caídas. Si el documento base ya trae casos de uso (CU…), criterios de aceptación (CA…) o reglas, regístralos fielmente con sus mismos códigos en vez de inventar otros.',
+    'Acotar el MVP (funcionalidades dentro/fuera con prioridad MoSCoW), definir el recorrido principal paso a paso vinculado a esas funcionalidades, describir los CASOS DE USO (actor, precondición, pasos y resultado observable), registrar requisitos funcionales, reglas de negocio, integraciones y requisitos NO funcionales medibles (rendimiento, disponibilidad, seguridad, accesibilidad, compatibilidad: cada uno con su métrica), definir CRITERIOS DE ACEPTACIÓN verificables (qué se prueba y qué resultado se espera), y preguntar ACTIVAMENTE por casos borde: falta de información, datos inválidos, acciones que no se pueden completar, permisos insuficientes, recursos inexistentes y dependencias caídas. Si el documento base ya trae casos de uso (CU…), criterios de aceptación (CA…), requisitos no funcionales (RNF…) o reglas, regístralos fielmente con sus mismos códigos en vez de inventar otros.',
   schema: `{
   "features": [{ "id": "string", "name": "string", "description": "string", "inScope": true, "priority": "MUST|SHOULD|COULD|WONT" }],
   "mainFlow": [{ "id": "string", "actor": "tipo de usuario", "action": "qué hace en este paso", "featureId": "id de una feature DENTRO del MVP" }],
   "requirements": {
     "functional": [{ "id": "string", "description": "string", "featureId": "id de feature o null" }],
     "businessRules": [{ "id": "string", "description": "string" }],
-    "integrations": [{ "id": "string", "name": "servicio externo", "purpose": "para qué se usa" }]
+    "integrations": [{ "id": "string", "name": "servicio externo", "purpose": "para qué se usa" }],
+    "nonFunctional": [{ "id": "código corto (ej: RNF01)", "category": "rendimiento|disponibilidad|seguridad|accesibilidad|compatibilidad|usabilidad|otro", "description": "qué debe cumplirse", "metric": "cómo se mide y con qué umbral (ej: p95 < 2 s con 10 perfiles)" }]
   },
   "edgeCases": [{ "id": "string", "category": "MISSING_DATA|INVALID_DATA|ACTION_NOT_POSSIBLE|INSUFFICIENT_PERMISSIONS|MISSING_RESOURCE|DEPENDENCY_DOWN|OTHER", "scenario": "qué pasa", "expectedBehavior": "cómo debe responder el sistema" }],
   "useCases": [{ "id": "string", "code": "código corto (ej: CU01)", "name": "string", "actor": "tipo de usuario", "preconditions": "string", "steps": ["paso numerado, breve"], "result": "resultado observable", "featureId": "id de feature o null" }],
@@ -45,7 +46,7 @@ Pasos de casos de uso: breves (una línea cada uno). Criterios de aceptación: v
     return {
       features: [],
       mainFlow: [],
-      requirements: { functional: [], businessRules: [], integrations: [] },
+      requirements: { functional: [], businessRules: [], integrations: [], nonFunctional: [] },
       edgeCases: [],
       useCases: [],
       acceptanceCriteria: [],
@@ -94,6 +95,12 @@ Pasos de casos de uso: breves (una línea cada uno). Criterios de aceptación: v
         businessRules: withIds(
           arr(req.businessRules).map((r) => ({ id: r.id, description: str(r.description) })).filter((r) => r.description),
           'rn'
+        ),
+        nonFunctional: withIds(
+          arr(req.nonFunctional)
+            .map((r) => ({ id: r.id, category: str(r.category, 40), description: str(r.description), metric: str(r.metric) }))
+            .filter((r) => r.description),
+          'rnf'
         ),
         integrations: withIds(
           arr(req.integrations).map((r) => ({ id: r.id, name: str(r.name, 150), purpose: str(r.purpose) })).filter((r) => r.name),
