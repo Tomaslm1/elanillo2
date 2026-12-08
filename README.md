@@ -4,9 +4,8 @@ Ideator es una plataforma con IA que guía a un equipo desde una idea vaga hasta
 
 - `backend/`: Node.js + Express + Prisma 7 + PostgreSQL (Supabase). La IA es Azure OpenAI (`gpt-4.1-mini`).
 - `frontend/`: React + Vite.
-- `docs/`: [DoD por tarea](docs/DoD-checklist.md), [reglas del checklist y supuestos](docs/ideator-reglas-checklist.md), [despliegue en Render](docs/DESPLIEGUE.md) y [checklist del video ExpoPRO](docs/EXPOPRO-video.md).
 
-**En la nube:** Ideator corre como un solo servicio en Render (API + frontend compilado), con la BD en Supabase y la IA en Azure. Ver [docs/DESPLIEGUE.md](docs/DESPLIEGUE.md).
+**En la nube:** Ideator corre como un solo servicio en Render (API + frontend compilado), con la BD en Supabase y la IA en Azure.
 
 ## Levantar el proyecto (Windows / PowerShell)
 
