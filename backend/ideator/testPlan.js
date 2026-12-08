@@ -137,9 +137,42 @@ function table(list) {
   return ['| ID | Área | Escenario | Resultado esperado |', '|---|---|---|---|', ...list.map((t) => `| ${t.id} | ${cell(t.area)} | ${cell(t.scenario)} | ${cell(t.expected)} |`)].join('\n');
 }
 
-/** Markdown del plan (Anexo F de la especificación). */
-function testPlanMarkdown(plan) {
+/**
+ * Filas que se derivan 1:1 de un contrato que ya está escrito en otro anexo
+ * (restricciones del SQL, validaciones y códigos de cada endpoint). En el
+ * documento final se reemplazan por una regla de cobertura: decir "una
+ * prueba por cada restricción del Anexo A" es igual de preciso que listar
+ * cientos de filas mecánicas, y deja visibles las pruebas que sí aportan
+ * información propia (reglas de negocio, autorización, casos borde, interfaz).
+ */
+const DERIVED = [
+  { match: (t) => t.area === 'Reglas de negocio', area: 'Reglas de negocio', kind: 'Unitaria', rule: 'Por cada regla RN del Anexo J.3: un caso que la cumple y uno que intenta violarla; la violación se rechaza con un error claro y sin guardar cambios.' },
+  { match: (t) => t.area === 'Autorización', area: 'Autorización', kind: 'Unitaria', rule: 'Por cada endpoint del Anexo C con roles o regla de autorización: la política devuelve "permitido" solo para quien la cumple y "denegado" para todos los demás (incluido otro usuario sin acceso al recurso).' },
+  { match: (t) => t.area.startsWith('Modelo de datos'), area: 'Modelo de datos', kind: 'Unitaria', rule: 'Por cada tabla del Anexo A: una prueba por columna NOT NULL sin default (rechaza el registro sin ella), por cada UNIQUE simple o compuesto (rechaza el duplicado), por cada FK (rechaza la referencia inexistente) y por cada ON DELETE (CASCADE borra, RESTRICT/NO ACTION rechaza, SET NULL deja la columna en NULL).' },
+  { match: (t) => t.area.startsWith('Validaciones'), area: 'Validaciones de entrada', kind: 'Unitaria', rule: 'Por cada parámetro del Anexo C que tiene "Validación": un valor válido se acepta y uno inválido se rechaza con un mensaje que nombra el campo.' },
+  { match: (t) => t.area.startsWith('API ·'), area: 'Respuestas de la API', kind: 'Funcional', rule: 'Por cada endpoint del Anexo C: una prueba por cada código de respuesta documentado, provocando la condición que lo produce (éxito, 400/422 datos inválidos, 401 sin sesión, 403 sin permiso, 404 inexistente o ajeno, 409 conflicto de estado).' },
+];
+
+/** Markdown del plan (Anexo F de la especificación). compact: cobertura por regla para lo derivado de otros anexos. */
+function testPlanMarkdown(plan, { compact = false } = {}) {
   if (!plan.unit.length && !plan.functional.length) return '_Sin decisiones aprobadas suficientes para derivar pruebas._';
+  if (compact) {
+    const all = [...plan.unit, ...plan.functional];
+    const derived = (t) => DERIVED.some((d) => d.match(t));
+    const unit = plan.unit.filter((t) => !derived(t));
+    const functional = plan.functional.filter((t) => !derived(t));
+    const coverage = DERIVED.map((d) => ({ ...d, count: all.filter(d.match).length })).filter((d) => d.count);
+    return [
+      'Cada fila y cada regla de cobertura debe quedar cubierta por pruebas **automatizadas**. Las unitarias verifican una pieza aislada de lógica (sin interfaz ni red); las funcionales recorren un caso de uso completo, incluyendo los escenarios de error. Los IDs (TU/TF) son los mismos que muestra la pestaña "Pruebas" del proyecto.',
+      `### F.1 Cobertura derivada de los contratos (${coverage.reduce((n, d) => n + d.count, 0)} pruebas)`,
+      coverage.length
+        ? ['| Área | Tipo | Regla de cobertura | Pruebas esperadas |', '|---|---|---|---|', ...coverage.map((d) => `| ${d.area} | ${d.kind} | ${cell(d.rule)} | ${d.count} |`)].join('\n')
+        : '_Sin contratos aprobados todavía._',
+      ...(unit.length ? [`### F.2 Pruebas unitarias específicas (${unit.length})`, table(unit)] : []),
+      `### F.3 Pruebas funcionales específicas (${functional.length})`,
+      functional.length ? table(functional) : '_No hay recorrido, casos borde ni diferencias por rol aprobados todavía._',
+    ].join('\n\n');
+  }
   return [
     'Cada fila debe quedar cubierta por al menos una prueba **automatizada**. Las pruebas unitarias verifican una pieza aislada de lógica (sin interfaz ni red); las funcionales recorren un caso de uso completo, incluyendo los escenarios de error.',
     `### F.1 Pruebas unitarias (${plan.unit.length})`,

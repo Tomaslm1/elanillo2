@@ -270,8 +270,8 @@ describe('Cierre — consistencia, revisión consolidada y documentos finales', 
     expect(spec.text).toMatch(/CREATE TABLE "users"/);
     expect(spec.text).toMatch(/\/api\/sessions\/:id/);
 
-    expect(spec.text).toMatch(/### F.1 Pruebas unitarias/);
-    expect(spec.text).toMatch(/### F.2 Pruebas funcionales/);
+    expect(spec.text).toMatch(/### F.1 Cobertura derivada/);
+    expect(spec.text).toMatch(/### F.3 Pruebas funcionales específicas/);
 
     const archDoc = await as(viewer).get(`/api/projects/${projectId}/documents/ARCHITECTURE/download`);
     expect(archDoc.text).toMatch(/DATABASE_URL/);

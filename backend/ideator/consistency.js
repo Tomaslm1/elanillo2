@@ -24,6 +24,63 @@ const norm = (s) =>
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
     .replace(/s$/, '');
+// "Médico receptor o visitante con enlace" → ["medico receptor", "visitante con enlace"]
+const roleParts = (r) => r.split(/\s+o\s+|\s*[,/]\s*|\s+y\s+/).map((x) => x.trim()).filter(Boolean);
+
+/**
+ * Avisos de roles (no bloquean).
+ * Roles: los tipos de usuario definidos deben verse reflejados en pantallas/API.
+ * La coincidencia es flexible ("Titular" ↔ "Titular del perfil", "colaborador" ↔ "Cuidador colaborador",
+ * "Médico receptor o visitante con enlace" ↔ "Médico receptor") y se agrupa por rol, para no llenar
+ * la revisión de avisos repetidos.
+ */
+function roleIssues(ctx) {
+  const out = [];
+  const add = (i) => out.push(i);
+  const users = arr(ctx.PROBLEM?.targetUsers).map((u) => u.name);
+  if (users.length && (ctx.FRONTEND || ctx.API)) {
+    const userNorms = users.map(norm);
+    const matchesUser = (role) => {
+      const r = norm(role);
+      if (!r) return true;
+      return roleParts(r).some((part) => userNorms.some((u) => part === u || part.includes(u) || u.includes(part)));
+    };
+    const GENERIC = /admin|owner|dueno|miembro|member|editor|viewer|todo|all|invitado|visitante|public|usuario|autenticad|sesion/;
+
+    if (ctx.FRONTEND) {
+      const feRoles = [...new Set(ctx.FRONTEND.screens.flatMap((sc) => [...arr(sc.roles), ...arr(sc.roleVariants).map((v) => v.role)]).filter(Boolean))];
+      if (feRoles.length) {
+        users.forEach((u) => {
+          const un = norm(u);
+          const seen = feRoles.some((r) => roleParts(norm(r)).some((part) => part === un || part.includes(un) || un.includes(part)));
+          if (!seen) add({ severity: 'warning', kind: 'role', stages: ['PROBLEM', 'FRONTEND'], message: `El usuario "${u}" no aparece en ninguna pantalla` });
+        });
+        feRoles.forEach((r) => {
+          if (!matchesUser(r) && !GENERIC.test(norm(r))) {
+            add({ severity: 'warning', kind: 'role', stages: ['PROBLEM', 'FRONTEND'], message: `Las pantallas usan el rol "${r}", que no es un usuario objetivo definido` });
+          }
+        });
+      }
+    }
+    if (ctx.API) {
+      const byRole = {};
+      ctx.API.endpoints.forEach((e) =>
+        arr(e.roles).forEach((r) => {
+          if (!matchesUser(r) && !GENERIC.test(norm(r))) (byRole[r] = byRole[r] || []).push(`${e.method} ${e.path}`);
+        })
+      );
+      Object.entries(byRole).forEach(([r, eps]) =>
+        add({
+          severity: 'warning',
+          kind: 'role',
+          stages: ['PROBLEM', 'API'],
+          message: `${eps.length === 1 ? `"${eps[0]}" exige` : `${eps.length} endpoints (por ejemplo "${eps[0]}") exigen`} el rol "${r}", que no es un usuario objetivo definido`,
+        })
+      );
+    }
+  }
+  return out;
+}
 
 /**
  * @param {Array} overview  resultado de service.overview()
@@ -76,31 +133,7 @@ function deterministicIssues(overview, approved, states) {
     (approvedBlocking[s.key] || []).forEach((i) => add({ severity: 'error', kind: 'needs_review', stages: [s.key], message: i.label }));
   });
 
-  // Roles: los tipos de usuario definidos deben verse reflejados en pantallas/API
-  const users = arr(ctx.PROBLEM?.targetUsers).map((u) => u.name);
-  const userSet = new Set(users.map(norm));
-  if (ctx.FRONTEND && users.length) {
-    const feRoles = new Set(ctx.FRONTEND.screens.flatMap((s) => [...s.roles, ...s.roleVariants.map((v) => v.role)]).map(norm));
-    users.forEach((u) => {
-      if (feRoles.size && !feRoles.has(norm(u))) {
-        add({ severity: 'warning', kind: 'role', stages: ['PROBLEM', 'FRONTEND'], message: `El usuario "${u}" no aparece en ninguna pantalla` });
-      }
-    });
-    [...feRoles].forEach((r) => {
-      if (r && !userSet.has(r) && !/admin|todos|all|invitado|visitante|public/.test(r)) {
-        add({ severity: 'warning', kind: 'role', stages: ['PROBLEM', 'FRONTEND'], message: `Las pantallas usan el rol "${r}", que no es un usuario objetivo definido` });
-      }
-    });
-  }
-  if (ctx.API && users.length) {
-    ctx.API.endpoints.forEach((e) =>
-      e.roles.forEach((r) => {
-        if (!userSet.has(norm(r)) && !/admin|owner|dueno|miembro|member|editor|viewer/.test(norm(r))) {
-          add({ severity: 'warning', kind: 'role', stages: ['PROBLEM', 'API'], message: `"${e.method} ${e.path}" exige el rol "${r}", que no es un usuario objetivo definido` });
-        }
-      })
-    );
-  }
+  roleIssues(ctx).forEach(add);
 
   return issues;
 }
@@ -177,4 +210,4 @@ function normalizeIssues(parsed) {
     .slice(0, MAX_ISSUES);
 }
 
-module.exports = { deterministicIssues, versionsKey, buildConsistencyMessages, normalizeIssues };
+module.exports = { deterministicIssues, versionsKey, buildConsistencyMessages, normalizeIssues, roleIssues };

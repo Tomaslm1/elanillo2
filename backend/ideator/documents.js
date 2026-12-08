@@ -17,16 +17,18 @@ const { assumptionsMarkdown } = require('./assumptions');
 const { buildTestPlan, testPlanMarkdown } = require('./testPlan');
 
 /** Encabezado fijo: cómo debe usar este documento una IA que no participó en la conversación. */
-function implementerNotes(kind) {
+function implementerNotes(kind, approved = {}) {
+  const baseUrl = approved.API?.data?.baseUrl;
   return [
     '> **Instrucciones para quien implemente (persona o IA):**',
-    '> 1. Este documento es autocontenido: no existe otra conversación ni contexto. Las decisiones aquí escritas ya fueron aprobadas por el equipo.',
+    '> 1. Este documento y su hermano (' + (kind === 'SPECIFICATION' ? 'Arquitectura definitiva' : 'Especificación del producto') + ') se entregan juntos y son la única fuente: no existe otra conversación ni otro documento. Las decisiones aquí escritas ya fueron aprobadas por el equipo.',
     '> 2. Implementa **solo** lo que está dentro del MVP. Lo marcado como fuera del MVP no se construye.',
     '> 3. Respeta **exactamente** los nombres de tablas, columnas, rutas, códigos de estado y roles de los anexos: son el contrato entre frontend, backend y base de datos.',
     '> 4. La tabla de **Supuestos** registra decisiones tomadas sin información completa: trátalas como decisiones vigentes.',
     `> 5. ${kind === 'SPECIFICATION' ? 'El Anexo F (**pruebas unitarias y funcionales**) y el Anexo H (**criterios de aceptación**) definen cuándo está terminado: cada caso debe quedar cubierto por una prueba automatizada.' : 'La especificación del producto (documento hermano) define el qué; este documento define el cómo.'}`,
     '> 6. Si algo no está especificado, elige la opción más simple que sea coherente con estas decisiones y déjala anotada en el README.',
     '> 7. El anexo de **Observaciones abiertas** lista mejoras que la revisión final recomendó y el equipo no aplicó (no bloquean): considéralas al implementar, sin contradecir lo aprobado.',
+    ...(baseUrl ? [`> 8. Todas las rutas de la API cuelgan de \`${baseUrl}\` (sin otro prefijo ni versión adicional).`] : []),
   ].join('\n');
 }
 
@@ -44,6 +46,27 @@ function endpointsTable(api) {
   return ['| Método | Ruta | Operación | Auth | Autorización | Códigos |', '|---|---|---|---|---|---|', ...rows].join('\n');
 }
 
+/**
+ * Contrato común a todos los endpoints: lo que el equipo aprobó en "auth"
+ * (esquema y reglas transversales: formato de error, paginación,
+ * idempotencia…) va tal cual; solo se agregan valores por defecto para lo
+ * que el equipo NO definió, así quien implemente no inventa un formato por ruta.
+ */
+function apiConventions(api) {
+  const approvedText = `${api.auth?.scheme || ''} ${api.auth?.description || ''}`;
+  const definesErrors = /error\s*[=:{(]|formato de error|cuerpo de error/i.test(approvedText);
+  return [
+    '**Contrato común a todos los endpoints** (aplica salvo que un endpoint diga otra cosa):',
+    `- Todas las rutas cuelgan de \`${api.baseUrl}\`.`,
+    api.auth?.scheme ? `- Autenticación: ${cell(api.auth.scheme)}` : '',
+    api.auth?.description ? `- Reglas transversales aprobadas: ${cell(api.auth.description)}` : '',
+    '- Éxito: el recurso se devuelve con los mismos nombres de campo que sus columnas en el Anexo A; `204` no lleva cuerpo.',
+    definesErrors ? '' : '- Error (4xx/5xx): `{ "error": "mensaje legible", "code": "IDENTIFICADOR_ESTABLE", "fields": { "campo": "motivo" } }`; `fields` solo en errores de validación (400/422).',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
 function endpointDetails(api) {
   return api.endpoints
     .map((e) => {
@@ -54,6 +77,7 @@ function endpointDetails(api) {
       return [
         `#### ${e.method} ${api.baseUrl}${e.path}`,
         e.summary,
+        e.entity ? `**Tabla principal:** \`${e.entity}\` (Anexo A)` : '',
         p(e.params.path, 'Parámetros de ruta'),
         p(e.params.query, 'Query'),
         p(e.params.headers, 'Headers'),
@@ -103,6 +127,42 @@ function acceptanceAppendix(mvp) {
   ].join('\n');
 }
 
+/** Texto APROBADO de funcionalidades, requisitos, reglas e integraciones, con sus códigos (el cuerpo lo resume y remite aquí). */
+function requirementsAppendix(mvp) {
+  const r = mvp.requirements || {};
+  const PRIO = { MUST: 'Imprescindible', SHOULD: 'Importante', COULD: 'Deseable', WONT: 'Fuera del MVP' };
+  const list = (items, fmt) => (items?.length ? items.map(fmt).join('\n') : '_Ninguno._');
+  return [
+    '### J.1 Funcionalidades',
+    ['| ID | Funcionalidad | Prioridad | Descripción |', '|---|---|---|---|', ...(mvp.features || []).map((f) => `| ${f.id} | ${cell(f.name)} | ${PRIO[f.priority] || cell(f.priority)} | ${cell(f.description)} |`)].join('\n'),
+    '### J.2 Requisitos funcionales',
+    list(r.functional, (x) => `- **${x.id}** ${cell(x.description)}`),
+    '### J.3 Reglas de negocio',
+    list(r.businessRules, (x) => `- **${x.id}** ${cell(x.description)}`),
+    '### J.4 Integraciones',
+    list(r.integrations, (x) => `- **${x.id}${x.name ? ` · ${cell(x.name)}` : ''}** ${cell(x.purpose || x.description)}`),
+  ].join('\n\n');
+}
+
+/** Texto APROBADO de autenticación y operación de la arquitectura. */
+function operationsAppendix(arch) {
+  const row = (label, v) => ((Array.isArray(v) ? v.length : v) ? `| ${label} | ${cell(Array.isArray(v) ? v.join(', ') : v)} |` : '');
+  return [
+    '| Tema | Decisión aprobada |',
+    '|---|---|',
+    row('Identidad', arch.auth?.identity),
+    row('Sesión / token', arch.auth?.session),
+    row('Permisos y roles', arch.auth?.permissions),
+    row('SSO', arch.auth?.sso),
+    row('Docker', arch.operations?.docker),
+    row('Despliegue', arch.operations?.deployment),
+    row('Ambientes', arch.operations?.environments),
+    row('Observabilidad', arch.operations?.observability),
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
 function capabilitiesAppendix(arch) {
   const { CAPABILITIES } = STAGES.find((s) => s.key === 'ARCHITECTURE');
   return [
@@ -135,22 +195,24 @@ function appendix(kind, approved, openIssues) {
     return [
       '## Anexo A — Esquema SQL (PostgreSQL)',
       db ? '```sql\n' + sqlSchema(db) + '\n```' : '_Sin modelo aprobado._',
-      '## Anexo B — Diagrama entidad-relación',
-      db ? '```mermaid\n' + erDiagram(db) + '\n```' : '',
+      '## Anexo B — Diagrama entidad-relación (solo relaciones; las columnas están en el Anexo A)',
+      db ? '```mermaid\n' + erDiagram(db, { attributes: false }) + '\n```' : '',
       '## Anexo C — Endpoints',
-      api ? `${endpointsTable(api)}\n\n${endpointDetails(api)}` : '_Sin API aprobada._',
+      api ? `${apiConventions(api)}\n\n${endpointsTable(api)}\n\n${endpointDetails(api)}` : '_Sin API aprobada._',
       '## Anexo D — Pantallas y navegación',
       fe ? `${screensAppendix(fe)}\n\n\`\`\`mermaid\n${navigationMap(fe)}\n\`\`\`` : '_Sin frontend aprobado._',
       '## Anexo E — Supuestos asumidos durante la definición',
       assumptionsMarkdown(approved, STAGES),
       '## Anexo F — Pruebas unitarias y funcionales',
-      testPlanMarkdown(buildTestPlan(approved)),
+      testPlanMarkdown(buildTestPlan(approved), { compact: true }),
       '## Anexo G — Casos de uso',
       mvp?.useCases?.length ? useCasesAppendix(mvp) : '_Sin casos de uso aprobados._',
       '## Anexo H — Criterios de aceptación',
       mvp?.acceptanceCriteria?.length ? acceptanceAppendix(mvp) : '_Sin criterios de aceptación aprobados._',
       '## Anexo I — Observaciones abiertas de la revisión final',
       openIssuesAppendix(openIssues),
+      '## Anexo J — Funcionalidades, requisitos, reglas de negocio e integraciones (texto aprobado)',
+      mvp ? requirementsAppendix(mvp) : '_Sin MVP aprobado._',
     ].join('\n\n');
   }
 
@@ -164,16 +226,18 @@ function appendix(kind, approved, openIssues) {
     arch?.operations.envVars.length
       ? `| Variable | Descripción |\n|---|---|\n${arch.operations.envVars.map((v) => `| \`${v.name}\` | ${v.description} |`).join('\n')}`
       : '_No definidas._',
-    '## Anexo C — Modelo de datos (DDL)',
-    db ? '```sql\n' + sqlSchema(db) + '\n```' : '',
-    '## Anexo D — Endpoints',
-    api ? endpointsTable(api) : '',
-    '## Anexo E — Supuestos asumidos durante la definición',
-    assumptionsMarkdown(approved, STAGES),
-    '## Anexo F — Capacidades del sistema',
+    '## Anexo B.1 — Autenticación y operación (texto aprobado)',
+    arch ? operationsAppendix(arch) : '_Sin arquitectura aprobada._',
+    '## Anexo C — Capacidades del sistema',
     arch ? capabilitiesAppendix(arch) : '_Sin arquitectura aprobada._',
-    '## Anexo G — Observaciones abiertas de la revisión final',
-    openIssuesAppendix(openIssues),
+    '## Anexo D — Contratos que viven en la Especificación del producto',
+    [
+      'Para que exista **una sola fuente de verdad**, estos contratos no se repiten aquí; están en la Especificación del producto, que se entrega junto con este documento:',
+      `- **Esquema SQL completo** (tablas, columnas, claves, índices, ON DELETE): Anexo A${db ? ` — ${db.entities.length} tablas: ${db.entities.map((e) => `\`${e.name}\``).join(', ')}.` : '.'}`,
+      `- **Endpoints** (ruta, roles, parámetros, validaciones y códigos de respuesta): Anexo C${api ? ` — ${api.endpoints.length} endpoints bajo \`${api.baseUrl}\`.` : '.'}`,
+      '- **Supuestos** asumidos durante la definición: Anexo E.',
+      '- **Observaciones abiertas** de la revisión final: Anexo I.',
+    ].join('\n'),
   ].join('\n\n');
 }
 
@@ -182,6 +246,7 @@ function buildDocumentMessages(kind, project, approved) {
     .map(([k, v]) => `### ${k}\n${JSON.stringify(v.data)}`)
     .join('\n\n');
   const sc = SCENARIOS.find((s) => s.id === approved.ARCHITECTURE?.data.selectedId);
+  const api = approved.API?.data;
 
   const structure =
     kind === 'SPECIFICATION'
@@ -193,9 +258,9 @@ function buildDocumentMessages(kind, project, approved) {
 ## 5. Alcance del MVP (dentro / fuera, con prioridad)
 ## 6. Recorrido principal
 ## 7. Casos de uso (resumen: qué cubre cada uno y cómo se relacionan; el detalle paso a paso está en el Anexo G)
-## 8. Requisitos funcionales
-## 9. Reglas de negocio
-## 10. Integraciones
+## 8. Requisitos funcionales (agrupados por funcionalidad, citando los RF; el texto literal está en el Anexo J)
+## 9. Reglas de negocio (cómo se agrupan, cómo interactúan y qué conflictos resuelven, citando los RN; el texto literal de cada regla está en el Anexo J: no lo copies)
+## 10. Integraciones (citando los INT; el detalle está en el Anexo J)
 ## 11. Casos borde y comportamiento esperado
 ## 12. Modelo de datos (explicación de cada entidad y relación)
 ## 13. Servicios / API (explicación de recursos, autenticación vs autorización)
@@ -209,7 +274,7 @@ function buildDocumentMessages(kind, project, approved) {
 ## 3. Base de datos
 ## 4. Backend
 ## 5. Frontend
-## 6. Autenticación, sesión/token, SSO y autorización
+## 6. Autenticación, sesión/token, SSO y autorización (explica el flujo completo; el texto aprobado está en el Anexo B.1)
 ## 7. Archivos (almacenamiento, autorización de descarga, validación)
 ## 8. Tareas de fondo y notificaciones (planificador o cola, reintentos, qué pasa si fallan)
 ## 9. IA y servicios externos (proveedor, datos enviados, límites, manejo de fallas)
@@ -227,7 +292,12 @@ function buildDocumentMessages(kind, project, approved) {
   return [
     {
       role: 'system',
-      content: `Eres un arquitecto de software que redacta documentación técnica en español. Escribe un documento Markdown AUTOCONTENIDO: quien lo lea (incluida una IA sin acceso a conversaciones previas) debe poder implementar el producto solo con este documento. Usa exclusivamente las decisiones aprobadas que se entregan; no inventes funcionalidades (la única excepción son los datos de prueba, que puedes tomar del documento base del cliente si existe). Si una sección no tiene decisiones aprobadas que la respalden, dilo en una línea ("No definido en las etapas aprobadas") en vez de rellenarla. Sé concreto (nombres de tablas, rutas, roles reales). Prefiere precisión a extensión: cada sección debe contener decisiones verificables, no relleno. Cuando una decisión venga de un supuesto (campo "assumptions"), dilo explícitamente.${sc ? `\nArquitectura seleccionada: ${sc.name} — BD: ${sc.database}; Backend: ${sc.backend}; Frontend: ${sc.frontend}; Comunicación: ${sc.communication}.` : ''}
+      content: `Eres un arquitecto de software que redacta documentación técnica en español. Escribe un documento Markdown AUTOCONTENIDO: quien lo lea (incluida una IA sin acceso a conversaciones previas) debe poder implementar el producto solo con este documento. Usa exclusivamente las decisiones aprobadas que se entregan; no inventes funcionalidades (la única excepción son los datos de prueba, que puedes tomar del documento base del cliente si existe). Si una sección no tiene decisiones aprobadas que la respalden, dilo en una línea ("No definido en las etapas aprobadas") en vez de rellenarla. Sé concreto (nombres de tablas, rutas, roles reales). Prefiere precisión a extensión: cada sección debe contener decisiones verificables, no relleno. Cuando una decisión venga de un supuesto (campo "assumptions"), dilo explícitamente.
+REGLAS DEL ENTREGABLE (la IA que implementa SOLO recibe estos dos documentos):
+- No cites secciones del documento base ("§", "§§8.2", "documento base") ni menciones etapas, conversaciones o la herramienta con que se definió: escribe directamente el contenido de la decisión.
+- Usa exactamente los nombres de tablas, columnas, rutas, roles y códigos (RN, API, CU, CA...) de los datos aprobados; no inventes abreviaturas ni alias de rutas.${api ? `\n- La API vive bajo \`${api.baseUrl}\`: no propongas otro prefijo ni versión (nada de "/v1" si no está aprobado).` : ''}
+- No repitas tablas que el sistema agrega como anexos (SQL, lista de endpoints, pruebas, supuestos): explica y remite al anexo o al código.
+- Si dos datos aprobados no calzan, quédate con el más reciente/específico y dilo en una línea en "Riesgos" o "Decisiones abiertas"; no dejes las dos versiones.${sc ? `\nArquitectura seleccionada: ${sc.name} — BD: ${sc.database}; Backend: ${sc.backend}; Frontend: ${sc.frontend}; Comunicación: ${sc.communication}.` : ''}
 Devuelve SOLO el Markdown con esta estructura (los anexos con SQL y tablas completas los agrega el sistema después, no los repitas):
 ${structure}`,
     },
@@ -238,14 +308,36 @@ ${structure}`,
   ];
 }
 
+/**
+ * Quita las citas al documento base del cliente ("§§8.2, 13", "documento
+ * base, §4"): sirven al equipo durante la conversación, pero la IA que
+ * implementa nunca recibe ese documento, así que en el entregable quedan
+ * como referencias rotas. El contenido citado ya está escrito en el texto.
+ */
+const REF = '§§?\\s?\\d+(?:\\.\\d+)*(?:\\s*(?:,|y|o|–|-)\\s*\\d+(?:\\.\\d+)*)*';
+function stripSourceRefs(md) {
+  return String(md)
+    .replace(/\s*[^.\s|][^.\n|]*\breferencias\s+`?§`?[^\n|]*?\.(?=\s|$)/gi, '')
+    .replace(/\s*\(([^()|\n]*§§?\s?\d[^()|\n]*)\)/g, (_, inner) => {
+      const keep = inner.split(/\s*;\s*/).filter((part) => !/§§?\s?\d|documento base/i.test(part));
+      return keep.length ? ` (${keep.join('; ')})` : '';
+    })
+    .replace(new RegExp(`,?\\s*(?:de|en|con|sobre|según|ver|y)\\s+(?:el\\s+|la\\s+|los\\s+)?(?:documento base,?\\s*)?${REF}`, 'g'), '')
+    .replace(new RegExp(`(^|[.:|]\\s*)${REF}`, 'gm'), '$1Lo definido')
+    .replace(new RegExp(`\\s*${REF}`, 'g'), '')
+    .replace(/,?\s*(?:del|el|en el|según el)\s+documento base\b/gi, '')
+    .replace(/documento base/gi, 'caso')
+    .replace(/ +([.,;:])/g, '$1');
+}
+
 function assemble(kind, body, approved, openIssues = []) {
-  let text = body.trim();
+  let text = stripSourceRefs(body.trim());
   // Las instrucciones van justo después del título (o al inicio si la IA no puso título)
   const firstLine = text.split('\n')[0];
   text = /^#\s/.test(firstLine)
-    ? `${firstLine}\n\n${implementerNotes(kind)}\n${text.slice(firstLine.length)}`
-    : `${implementerNotes(kind)}\n\n${text}`;
-  return `${text}\n\n---\n\n${appendix(kind, approved, openIssues)}\n`;
+    ? `${firstLine}\n\n${implementerNotes(kind, approved)}\n${text.slice(firstLine.length)}`
+    : `${implementerNotes(kind, approved)}\n\n${text}`;
+  return `${text}\n\n---\n\n${stripSourceRefs(appendix(kind, approved, openIssues))}\n`;
 }
 
-module.exports = { TITLES, buildDocumentMessages, assemble, endpointsTable, implementerNotes };
+module.exports = { TITLES, buildDocumentMessages, assemble, endpointsTable, implementerNotes, stripSourceRefs };

@@ -64,6 +64,22 @@ describe('Correcciones recomendadas en la revisión de consistencia', () => {
     expect(system.content).toMatch(/incluye API y FRONTEND en la misma observación/);
   });
 
+  test('roles: coincidencia flexible y avisos agrupados por rol (sin ruido)', () => {
+    const ctx = {
+      PROBLEM: { targetUsers: [{ name: 'Titular del perfil' }, { name: 'Cuidador colaborador' }, { name: 'Médico receptor' }, { name: 'Comercio de salud' }] },
+      FRONTEND: { screens: [{ roles: ['Titular', 'Cuidador colaborador', 'Médico receptor o visitante con enlace', 'Usuario autenticado'], roleVariants: [] }] },
+      API: { endpoints: [
+        { method: 'GET', path: '/a', roles: ['titular', 'colaborador'] },
+        { method: 'GET', path: '/b', roles: ['farmaceutico'] },
+        { method: 'POST', path: '/c', roles: ['farmaceutico'] },
+      ] },
+    };
+    expect(consistency.roleIssues(ctx).map((i) => i.message)).toEqual([
+      'El usuario "Comercio de salud" no aparece en ninguna pantalla',
+      '2 endpoints (por ejemplo "GET /b") exigen el rol "farmaceutico", que no es un usuario objetivo definido',
+    ]);
+  });
+
   test('limita a 6 observaciones y tolera respuestas vacías', () => {
     const many = Array.from({ length: 20 }, (_, i) => ({ severity: 'warning', message: `obs ${i}` }));
     expect(consistency.normalizeIssues({ issues: many })).toHaveLength(6);
