@@ -5,7 +5,7 @@ describe('Correcciones recomendadas en la revisión de consistencia', () => {
   test('el prompt pide "fixes" por etapa y un máximo de observaciones', () => {
     const [system] = consistency.buildConsistencyMessages({ name: 'P' }, {});
     expect(system.content).toMatch(/"fixes"/);
-    expect(system.content).toMatch(/Máximo 12 observaciones/);
+    expect(system.content).toMatch(/Máximo 6 observaciones/);
   });
 
   test('normaliza: etapas válidas, correcciones ordenadas, errores primero y textos recortados', () => {
@@ -44,9 +44,22 @@ describe('Correcciones recomendadas en la revisión de consistencia', () => {
     expect(consistency.buildConsistencyMessages({ name: 'P' }, {})[1].content).not.toMatch(/REVISIÓN ANTERIOR/);
   });
 
-  test('limita a 12 observaciones y tolera respuestas vacías', () => {
+  test('cada observación corrige en máximo 2 etapas, empezando por donde nace el problema', () => {
+    const [issue] = consistency.normalizeIssues({
+      issues: [{ severity: 'error', message: 'X', fixes: ['FRONTEND', 'API', 'DATABASE', 'ARCHITECTURE'].map((stage) => ({ stage, change: 'cambio' })) }],
+    });
+    expect(issue.fixes.map((f) => f.stage)).toEqual(['DATABASE', 'API']);
+  });
+
+  test('el prompt pide mensajes cortos, sin códigos internos', () => {
+    const [system] = consistency.buildConsistencyMessages({ name: 'P' }, {});
+    expect(system.content).toMatch(/ESCRIBE CORTO Y SIMPLE/);
+    expect(system.content).toMatch(/máximo 2\)|máximo 2/);
+  });
+
+  test('limita a 6 observaciones y tolera respuestas vacías', () => {
     const many = Array.from({ length: 20 }, (_, i) => ({ severity: 'warning', message: `obs ${i}` }));
-    expect(consistency.normalizeIssues({ issues: many })).toHaveLength(12);
+    expect(consistency.normalizeIssues({ issues: many })).toHaveLength(6);
     expect(consistency.normalizeIssues(null)).toEqual([]);
     expect(consistency.normalizeIssues({ issues: 'x' })).toEqual([]);
   });
