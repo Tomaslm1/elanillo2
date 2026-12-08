@@ -17,9 +17,6 @@ const MAX_ISSUES = 6;
 // Correcciones por observación: todas las etapas que deben cambiar (p. ej. API + Frontend), máximo 2.
 // Menos etapas = menos llamadas a la IA al aplicarlas (cada etapa con cambios es una llamada de 2-4 min).
 const MAX_FIX_STAGES = 2;
-// Tras esta cantidad de validaciones, las contradicciones que queden ya no bloquean:
-// el dueño puede generar igual y quedan listadas como pendientes en el anexo del documento.
-const MAX_REVIEW_ROUNDS = 2;
 
 const norm = (s) =>
   str(s)
@@ -180,4 +177,4 @@ function normalizeIssues(parsed) {
     .slice(0, MAX_ISSUES);
 }
 
-module.exports = { deterministicIssues, versionsKey, buildConsistencyMessages, normalizeIssues, MAX_REVIEW_ROUNDS };
+module.exports = { deterministicIssues, versionsKey, buildConsistencyMessages, normalizeIssues };

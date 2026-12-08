@@ -62,7 +62,6 @@ describe('Correcciones recomendadas en la revisión de consistencia', () => {
     expect(system.content).toMatch(/CONTRADICCIÓN REAL/);
     expect(system.content).toMatch(/Lo que FALTA no es error/);
     expect(system.content).toMatch(/incluye API y FRONTEND en la misma observación/);
-    expect(consistency.MAX_REVIEW_ROUNDS).toBe(2);
   });
 
   test('limita a 6 observaciones y tolera respuestas vacías', () => {

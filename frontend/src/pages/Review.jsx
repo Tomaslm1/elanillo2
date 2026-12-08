@@ -80,11 +80,11 @@ export default function Review({ project, onChange }) {
     }
   };
 
-  const generate = async (force = false) => {
+  const generate = async () => {
     setBusy('docs');
     setError('');
     try {
-      await post(`/projects/${project.id}/documents/generate`, force ? { force: true } : {});
+      await post(`/projects/${project.id}/documents/generate`);
       await load();
       onChange();
     } catch (err) {
@@ -110,13 +110,8 @@ export default function Review({ project, onChange }) {
         <div className="stage-actions">
           {canWrite && <button className="btn" onClick={check} disabled={Boolean(busy)}>{busy === 'check' ? 'Validando…' : 'Validar consistencia'}</button>}
           {isOwner && (
-            <button className="btn primary" onClick={() => generate(false)} disabled={Boolean(busy) || !review.canGenerate}>
+            <button className="btn primary" onClick={generate} disabled={Boolean(busy) || !review.canGenerate}>
               {busy === 'docs' ? 'Generando documentos…' : docs.length ? 'Regenerar documentos' : 'Generar documentos'}
-            </button>
-          )}
-          {isOwner && !review.canGenerate && review.canForce && (
-            <button className="btn" onClick={() => generate(true)} disabled={Boolean(busy)}>
-              Generar igual (pendientes al anexo)
             </button>
           )}
         </div>
@@ -136,12 +131,6 @@ export default function Review({ project, onChange }) {
             ))}
             <li>Generar documentos</li>
           </ol>
-          {review.canForce && (
-            <p className="small">
-              Ya van {review.reviewRounds} validaciones. Si prefieren no seguir corrigiendo, el dueño puede usar <strong>Generar igual</strong>:
-              las contradicciones que quedan se listan como <strong>pendientes</strong> en el anexo de observaciones del documento, con su corrección recomendada.
-            </p>
-          )}
         </div>
       )}
 

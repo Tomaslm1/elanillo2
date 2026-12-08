@@ -26,7 +26,7 @@ function implementerNotes(kind) {
     '> 4. La tabla de **Supuestos** registra decisiones tomadas sin información completa: trátalas como decisiones vigentes.',
     `> 5. ${kind === 'SPECIFICATION' ? 'El Anexo F (**pruebas unitarias y funcionales**) y el Anexo H (**criterios de aceptación**) definen cuándo está terminado: cada caso debe quedar cubierto por una prueba automatizada.' : 'La especificación del producto (documento hermano) define el qué; este documento define el cómo.'}`,
     '> 6. Si algo no está especificado, elige la opción más simple que sea coherente con estas decisiones y déjala anotada en el README.',
-    '> 7. El anexo de **Observaciones abiertas** lista mejoras que la revisión final recomendó y el equipo no aplicó (no bloquean): considéralas al implementar, sin contradecir lo aprobado. Las marcadas **[Contradicción pendiente]** quedaron sin resolver al cerrar la revisión: resuélvelas al implementar siguiendo la corrección recomendada.',
+    '> 7. El anexo de **Observaciones abiertas** lista mejoras que la revisión final recomendó y el equipo no aplicó (no bloquean): considéralas al implementar, sin contradecir lo aprobado.',
   ].join('\n');
 }
 
@@ -119,8 +119,7 @@ function openIssuesAppendix(openIssues) {
   return list
     .map((i, n) => {
       const fixes = (i.fixes || []).map((f) => `   - **${title(f.stage)}:** ${f.change}`).join('\n');
-      const tag = i.severity === 'error' ? '**[Contradicción pendiente]** ' : '';
-      return `${n + 1}. ${tag}${i.message}${fixes ? `\n   - Corrección recomendada:\n${fixes.replace(/^ {3}- /gm, '     - ')}` : ''}`;
+      return `${n + 1}. ${i.message}${fixes ? `\n   - Corrección recomendada:\n${fixes.replace(/^ {3}- /gm, '     - ')}` : ''}`;
     })
     .join('\n');
 }

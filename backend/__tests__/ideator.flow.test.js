@@ -278,35 +278,6 @@ describe('Cierre — consistencia, revisión consolidada y documentos finales', 
     expect(archDoc.text).toMatch(/React \+ Vite/);
   });
 
-  test('tras 2 validaciones, si solo quedan contradicciones de la IA, el dueño puede generar igual y quedan como pendientes en el anexo', async () => {
-    aiJson({
-      issues: [
-        { severity: 'error', stages: ['API'], message: 'El tutor no puede cancelar una sesión ya confirmada', fixes: [{ stage: 'API', change: 'Agregar DELETE /sessions/:id' }] },
-      ],
-    });
-    const res = await as(editor).post(`/api/projects/${projectId}/review/consistency`);
-    expect(res.body.canGenerate).toBe(false);
-    expect(res.body.reviewRounds).toBeGreaterThanOrEqual(2);
-    expect(res.body.canForce).toBe(true);
-
-    // Sin "force" sigue bloqueado; solo el dueño puede forzar
-    expect((await as(owner).post(`/api/projects/${projectId}/documents/generate`)).status).toBe(409);
-    expect((await as(editor).post(`/api/projects/${projectId}/documents/generate`).send({ force: true })).status).toBe(403);
-
-    jest
-      .spyOn(ai, 'chat')
-      .mockResolvedValueOnce('# TutorMatch — Especificación del producto\n## 1. Resumen\nTexto')
-      .mockResolvedValueOnce('# TutorMatch — Arquitectura definitiva\n## 1. Resumen\nTexto');
-    const gen = await as(owner).post(`/api/projects/${projectId}/documents/generate`).send({ force: true });
-    expect(gen.status).toBe(201);
-    const spec = await as(viewer).get(`/api/projects/${projectId}/documents/specification/download`);
-    expect(spec.text).toMatch(/Observaciones abiertas[\s\S]*\*\*\[Contradicción pendiente\]\*\* El tutor no puede cancelar/);
-
-    // Se deja la revisión limpia para las pruebas siguientes
-    aiJson({ issues: [] });
-    expect((await as(editor).post(`/api/projects/${projectId}/review/consistency`)).body.canGenerate).toBe(true);
-  });
-
   test('pestaña Pruebas del proyecto: unitarias y funcionales del producto, para cualquier miembro y nadie más', async () => {
     const res = await as(viewer).get(`/api/projects/${projectId}/tests`);
     expect(res.status).toBe(200);
