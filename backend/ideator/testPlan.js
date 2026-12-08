@@ -19,7 +19,7 @@
  *   - lo que cambia en cada pantalla según el rol (Frontend)
  *
  * La pestaña "Pruebas" de cada proyecto lo muestra y el documento de
- * especificación lo incluye como Anexo F, para que la IA que implemente el
+ * especificación lo incluye como Anexo I, para que la IA que implemente el
  * producto escriba esas pruebas automatizadas.
  */
 const { arr, code } = require('./util');
@@ -166,18 +166,22 @@ function onDeleteText(actions) {
 /** Lo que el propio MVP marca fuera de esta entrega no se prueba: se nombra en una línea en vez de describirlo. */
 const OUT_OF_SCOPE = /^\s*fuera (?:del mvp|de esta entrega)\b/i;
 
-const DERIVED = [
-  { match: (t) => t.area === 'Reglas de negocio', area: 'Reglas de negocio', kind: 'Unitaria', rule: 'Por cada regla RN del Anexo J.3: un caso que la cumple y uno que intenta violarla; la violación se rechaza con un error claro y sin guardar cambios.' },
-  { match: (t) => t.area === 'Autorización', area: 'Autorización', kind: 'Unitaria', rule: 'Por cada endpoint del Anexo C con roles o regla de autorización: la política devuelve "permitido" solo para quien la cumple y "denegado" para todos los demás (incluido otro usuario sin acceso al recurso).' },
-  { match: (t) => t.area.startsWith('Modelo de datos'), area: 'Modelo de datos', kind: 'Unitaria', rule: (o) => `Por cada tabla del Anexo A: una prueba por columna NOT NULL sin default (rechaza el registro sin ella), por cada UNIQUE simple o compuesto (rechaza el duplicado), por cada FK (rechaza la referencia inexistente)${onDeleteText(o.onDelete)}. Además, una prueba por cada regla escrita en el comentario de la tabla.` },
-  { match: (t) => t.area.startsWith('Validaciones'), area: 'Validaciones de entrada', kind: 'Unitaria', rule: 'Por cada parámetro del Anexo C que tiene "Validación": un valor válido se acepta y uno inválido se rechaza con un mensaje que nombra el campo.' },
-  { match: (t) => t.area.startsWith('API ·'), area: 'Respuestas de la API', kind: 'Funcional', rule: 'Por cada endpoint del Anexo C: una prueba por cada código de respuesta documentado, provocando la condición que lo produce (éxito, datos inválidos con el código que documente ese endpoint, 401 sin sesión, 403 sin permiso, 404 inexistente o ajeno, 409 conflicto de estado).' },
-  { match: (t) => t.area === 'Recorrido principal', area: 'Recorrido principal', kind: 'Funcional', rule: 'El recorrido del Anexo J.0 completo, de punta a punta, con los datos de prueba de la especificación: el usuario obtiene el valor principal y los datos quedan guardados.' },
-  { match: (t) => t.area.startsWith('Interfaz ·'), area: 'Interfaz por rol', kind: 'Funcional', rule: 'Por cada pantalla del Anexo D con "Diferencias por rol": entrar con cada rol y comprobar que ve y puede hacer exactamente lo que indica esa línea.' },
+/** Letras de los anexos que citan las reglas de cobertura (por defecto, las del plan descargable). */
+const DEFAULT_REFS = { rules: 'J.3', api: 'C', sql: 'A', flow: 'J.0', screens: 'D' };
+
+const derivedRules = (R) => [
+  { match: (t) => t.area === 'Reglas de negocio', area: 'Reglas de negocio', kind: 'Unitaria', rule: `Por cada regla RN del Anexo ${R.rules}: un caso que la cumple y uno que intenta violarla; la violación se rechaza con un error claro y sin guardar cambios.` },
+  { match: (t) => t.area === 'Autorización', area: 'Autorización', kind: 'Unitaria', rule: `Por cada endpoint del Anexo ${R.api} con roles o regla de autorización: la política devuelve "permitido" solo para quien la cumple y "denegado" para todos los demás (incluido otro usuario sin acceso al recurso).` },
+  { match: (t) => t.area.startsWith('Modelo de datos'), area: 'Modelo de datos', kind: 'Unitaria', rule: (o) => `Por cada tabla del Anexo ${R.sql}: una prueba por columna NOT NULL sin default (rechaza el registro sin ella), por cada UNIQUE simple o compuesto (rechaza el duplicado), por cada FK (rechaza la referencia inexistente)${onDeleteText(o.onDelete)}. Además, una prueba por cada regla escrita en el comentario de la tabla.` },
+  { match: (t) => t.area.startsWith('Validaciones'), area: 'Validaciones de entrada', kind: 'Unitaria', rule: `Por cada parámetro del Anexo ${R.api} que tiene "Validación": un valor válido se acepta y uno inválido se rechaza con un mensaje que nombra el campo.` },
+  { match: (t) => t.area.startsWith('API ·'), area: 'Respuestas de la API', kind: 'Funcional', rule: `Por cada endpoint del Anexo ${R.api}: una prueba por cada código de respuesta documentado, provocando la condición que lo produce (éxito, datos inválidos con el código que documente ese endpoint, 401 sin sesión, 403 sin permiso, 404 inexistente o ajeno, 409 conflicto de estado).` },
+  { match: (t) => t.area === 'Recorrido principal', area: 'Recorrido principal', kind: 'Funcional', rule: `El recorrido del Anexo ${R.flow} completo, de punta a punta, con los datos de prueba de la especificación: el usuario obtiene el valor principal y los datos quedan guardados.` },
+  { match: (t) => t.area.startsWith('Interfaz ·'), area: 'Interfaz por rol', kind: 'Funcional', rule: `Por cada pantalla del Anexo ${R.screens} con "Diferencias por rol": entrar con cada rol y comprobar que ve y puede hacer exactamente lo que indica esa línea.` },
 ];
 
 /** Markdown del plan (Anexo F de la especificación). compact: cobertura por regla para lo derivado de otros anexos. */
-function testPlanMarkdown(plan, { compact = false, onDelete } = {}) {
+function testPlanMarkdown(plan, { compact = false, onDelete, letter = 'F', refs, edgeCasesIn } = {}) {
+  const DERIVED = derivedRules({ ...DEFAULT_REFS, ...(refs || {}) });
   if (!plan.unit.length && !plan.functional.length) return '_Sin decisiones aprobadas suficientes para derivar pruebas._';
   if (compact) {
     const all = [...plan.unit, ...plan.functional];
@@ -198,16 +202,17 @@ function testPlanMarkdown(plan, { compact = false, onDelete } = {}) {
     };
     return [
       `Todo lo que está dentro del MVP debe quedar cubierto por pruebas **automatizadas** (las unitarias verifican lógica aislada; las funcionales recorren el caso completo, incluidos los errores). Lo marcado como diferido o fuera de esta entrega no se prueba. ${EVIDENCE_RULE}`,
-      '### F.1 Reglas de cobertura',
+      `### ${letter}.1 Reglas de cobertura`,
       coverage.length
         ? ['| Área | Tipo | Qué probar |', '|---|---|---|', ...coverage.map((d) => `| ${d.area} | ${d.kind} | ${cell(ruleText(d))} |`)].join('\n')
         : '_Sin contratos aprobados todavía._',
-      `### F.2 Casos borde (${edge.length})`,
-      edge.length ? ['| Código | Escenario | Comportamiento esperado |', '|---|---|---|', ...edge.map(edgeRow)].join('\n') : '_Sin casos borde aprobados._',
-      ...(edgeOut.length
+      ...(edgeCasesIn
+        ? [`### ${letter}.2 Casos borde`, `Una prueba funcional por cada caso borde del Anexo ${edgeCasesIn} (${edge.length}), provocando la situación descrita y comprobando el comportamiento esperado.`]
+        : [`### ${letter}.2 Casos borde (${edge.length})`, edge.length ? ['| Código | Escenario | Comportamiento esperado |', '|---|---|---|', ...edge.map(edgeRow)].join('\n') : '_Sin casos borde aprobados._']),
+      ...(edgeOut.length && !edgeCasesIn
         ? [`**Fuera de esta entrega** (no se implementan ni se prueban):\n${edgeOut.map((t) => { const m = split(t); return `- **${m ? m[1] : '—'}** ${cell(String(m ? m[2] : t.scenario).replace(OUT_OF_SCOPE, '').replace(/^[^:]*:\s*/, ''))}`; }).join('\n')}`]
         : []),
-      ...(other.length ? [`### F.3 Otras pruebas (${other.length})`, table(other)] : []),
+      ...(other.length ? [`### ${letter}.3 Otras pruebas (${other.length})`, table(other)] : []),
     ].join('\n\n');
   }
   return [

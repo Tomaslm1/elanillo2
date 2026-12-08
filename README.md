@@ -62,7 +62,7 @@ En la app, la pestaña **Pruebas** de cada proyecto muestra las pruebas unitaria
 - **Unitarias:** reglas de negocio, restricciones de la BD, validaciones y permisos de la API.
 - **Funcionales:** el recorrido principal, los casos borde, cada respuesta de cada endpoint y las vistas por rol.
 
-Salen también en el Anexo F de la especificación y se pueden descargar como `.md`.
+Salen también en el Anexo I de la especificación y se pueden descargar como `.md`.
 
 GitHub Actions (`.github/workflows/ci.yml`) corre todas las pruebas contra un Postgres temporal, sube el reporte como artefacto y compila el frontend en cada push a `main`.
 

@@ -12,7 +12,7 @@ const SOURCES = {
 /**
  * Pruebas unitarias y funcionales del PRODUCTO que define este proyecto.
  * Las deriva Ideator de las etapas aprobadas (crece a medida que se
- * aprueban) y salen en el Anexo F de la especificación.
+ * aprueban) y salen en el Anexo I de la especificación.
  */
 export default function ProjectTests({ project }) {
   const [data, setData] = useState(null);
@@ -51,7 +51,7 @@ export default function ProjectTests({ project }) {
           <p className="muted">
             Las pruebas <strong>unitarias</strong> y <strong>funcionales</strong> que deberá tener <strong>{project.name}</strong>. Ideator las
             arma con las decisiones aprobadas de cada etapa, así que la lista crece a medida que aprueban. Van en el{' '}
-            <strong>Anexo F</strong> de la especificación para que quien implemente el producto las automatice.
+            <strong>Anexo I</strong> de la especificación para que quien implemente el producto las automatice.
           </p>
         </div>
         <div className="stage-actions">

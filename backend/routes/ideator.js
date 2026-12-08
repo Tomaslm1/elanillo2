@@ -582,7 +582,7 @@ router.post(`${base}/review/consistency`, canWrite, async (req, res) => {
   if (!Object.keys(approved).length) return res.status(409).json({ error: 'No hay etapas aprobadas que revisar' });
 
   // Después de la primera revisión completa, las siguientes son de seguimiento: verifican las contradicciones
-  // y no vuelven a pedir lo que el equipo ya consideró (las sugerencias no aplicadas quedan para el Anexo I).
+  // y no vuelven a pedir lo que el equipo ya consideró (las sugerencias no aplicadas quedan para el Anexo K).
   const previous = lastCheck?.detail?.issues || [];
   const applied = new Set((Array.isArray(req.body?.applied) ? req.body.applied : []).map(String));
   const considered = lastCheck ? previous.filter((i) => i.severity !== 'error' && !applied.has(i.message)) : undefined;
@@ -611,25 +611,34 @@ router.post(`${base}/documents/generate`, ownerOnly, async (req, res) => {
   }
   const project = await prisma.project.findUnique({ where: { id: projectId } });
 
-  let bodies;
+  // Tres redacciones en paralelo: panorama y guía de funcionamiento de la especificación, y la arquitectura
+  const jobs = documents.documentJobs(project, review.approved);
+  let outputs;
   try {
-    bodies = await Promise.all(
-      ['SPECIFICATION', 'ARCHITECTURE'].map((kind) =>
-        ai.chat(documents.buildDocumentMessages(kind, project, review.approved), { maxTokens: ai.maxOutputTokens() })
-      )
-    );
+    // Si el límite de uso de la IA (429) corta una de las llamadas, se reintenta esa sola con espera creciente
+    const withRetry = async (messages, attempt = 0) => {
+      try {
+        return await ai.chat(messages, { maxTokens: ai.maxOutputTokens() });
+      } catch (err) {
+        if (err?.status !== 429 || attempt >= 3) throw err;
+        await new Promise((r) => setTimeout(r, 20000 * (attempt + 1)));
+        return withRetry(messages, attempt + 1);
+      }
+    };
+    outputs = await Promise.all(jobs.map((j, i) => new Promise((r) => setTimeout(r, i * 3000)).then(() => withRetry(j.messages))));
   } catch (err) {
     return handleKnownError(err, res);
   }
+  const bodyOf = (kind, part) => outputs[jobs.findIndex((j) => j.kind === kind && j.part === part)] || '';
 
   const created = await prisma.$transaction(
-    ['SPECIFICATION', 'ARCHITECTURE'].map((kind, i) =>
+    ['SPECIFICATION', 'ARCHITECTURE'].map((kind) =>
       prisma.projectDocument.create({
         data: {
           projectId,
           kind,
           // Las sugerencias de la revisión final que no se aplicaron quedan documentadas (no bloquean)
-          content: documents.assemble(kind, bodies[i], review.approved, review.aiCheck?.issues || []),
+          content: documents.assemble(kind, bodyOf(kind, 'main'), review.approved, review.aiCheck?.issues || [], bodyOf(kind, 'guide')),
           generatedById: req.user.sub,
         },
       })
