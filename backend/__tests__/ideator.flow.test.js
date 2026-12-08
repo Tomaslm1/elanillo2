@@ -275,7 +275,7 @@ describe('Cierre — consistencia, revisión consolidada y documentos finales', 
 
     const archDoc = await as(viewer).get(`/api/projects/${projectId}/documents/ARCHITECTURE/download`);
     expect(archDoc.text).toMatch(/DATABASE_URL/);
-    expect(archDoc.text).toMatch(/Arquitectura elegida: \*\*SPA \+ API REST/);
+    expect(archDoc.text).toMatch(/Patrón de partida elegido: \*\*SPA \+ API REST/);
     expect(archDoc.text).not.toMatch(/\| Capa \| Tecnología \|/);
   });
 

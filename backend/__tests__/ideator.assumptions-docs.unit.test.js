@@ -99,6 +99,50 @@ describe('Documentos finales: partes determinísticas', () => {
     expect(doc).toMatch(/## Anexo D — Contratos que viven en la Especificación[\s\S]*Anexo A[\s\S]*Anexo C[\s\S]*Anexo E/);
   });
 
+  test('los pasos del recorrido se citan como R01, R02… en el anexo y en lo que recibe la IA (no chocan con otros códigos)', () => {
+    const conP = { ...approved, MVP: { ...approved.MVP, data: { ...approved.MVP.data, mainFlow: approved.MVP.data.mainFlow.map((s, i) => ({ ...s, id: `P0${i + 1}` })) } } };
+    const spec = documents.assemble('SPECIFICATION', '# X', conP);
+    const j0 = spec.slice(spec.indexOf('### J.0'), spec.indexOf('### J.1'));
+    expect(j0).toMatch(/1\. \*\*R01\*\* /);
+    expect(j0).not.toMatch(/\bP0\d\b/);
+    const [, user] = documents.buildDocumentMessages('SPECIFICATION', { name: 'P' }, conP);
+    expect(user.content).toContain('"id":"R01"');
+    expect(user.content).not.toContain('"id":"P01"');
+    // No muta lo aprobado
+    expect(conP.MVP.data.mainFlow[0].id).toBe('P01');
+  });
+
+  test('el Anexo I no cita secciones del caso del cliente, que quien implementa no recibe', () => {
+    const issues = [
+      { message: 'Diego puede cambiar sus avisos, pero la ficha no muestra su preferencia. (secciones 5 y 8)', fixes: [{ stage: 'API', change: 'Devolver la preferencia según la sección 8.' }] },
+      { message: 'No se sabe quién recibe la reposición. (sección 8, Calcular reposición y fin de pauta)', fixes: [] },
+    ];
+    const spec = documents.assemble('SPECIFICATION', '# X', approved, issues);
+    const anexoI = spec.slice(spec.indexOf('## Anexo I'), spec.indexOf('## Anexo J'));
+    expect(anexoI).not.toMatch(/secci[oó]n(es)?\s+\d/i);
+    expect(anexoI).toContain('1. Diego puede cambiar sus avisos, pero la ficha no muestra su preferencia.');
+    expect(anexoI).toContain('**API:** Devolver la preferencia.');
+    // La arquitectura avisa que el Anexo I puede agregar tablas o endpoints a los conteos
+    const arch = documents.assemble('ARCHITECTURE', '# X', approved, issues);
+    expect(arch).toMatch(/endpoints bajo `[^`]+`, más lo que agreguen las decisiones complementarias del Anexo I/);
+  });
+
+  test('el patrón elegido no contradice a los proveedores concretos aprobados', () => {
+    const { SCENARIOS } = require('../ideator/architectureScenarios');
+    const conEscenario = { ...approved, ARCHITECTURE: { ...approved.ARCHITECTURE, data: { ...approved.ARCHITECTURE.data, selectedId: SCENARIOS[0].id } } };
+    const arch = documents.assemble('ARCHITECTURE', '# X', conEscenario);
+    expect(arch).toMatch(/Patrón de partida elegido: \*\*[^*]+\*\*\. Es el patrón general;[^.]*mandan sobre el nombre del patrón/);
+  });
+
+  test('el cuerpo es breve y la arquitectura no repite la especificación', () => {
+    const [spec] = documents.buildDocumentMessages('SPECIFICATION', { name: 'P' }, approved);
+    const [arch] = documents.buildDocumentMessages('ARCHITECTURE', { name: 'P' }, approved);
+    expect(spec.content).toMatch(/unos 16\.000 caracteres/);
+    expect(arch.content).toMatch(/unos 14\.000 caracteres/);
+    expect(arch.content).toMatch(/NO repitas la Especificación del producto/);
+    expect(spec.content).not.toMatch(/NO repitas la Especificación del producto/);
+  });
+
   test('las instrucciones fijan la ruta base aprobada de la API en ambos documentos', () => {
     const base = approved.API.data.baseUrl;
     for (const kind of ['SPECIFICATION', 'ARCHITECTURE']) {
@@ -166,7 +210,7 @@ describe('Documentos finales: partes determinísticas', () => {
     expect(spec).toMatch(/#### UI01 · /);
     expect(spec).toMatch(/-- BD01\b[^\n]*\nCREATE TABLE/);
     expect(spec).toMatch(/\| CB36 \| Cambio de hora \| Una sola toma \|/);
-    expect(spec).toMatch(/\*\*P01\*\* Estudiante: Busca tutor/);
+    expect(spec).toMatch(/\*\*R01\*\* Estudiante: Busca tutor/);
     expect(spec).toMatch(/\| SUP01 \| MVP y requisitos \| Pagos fuera/);
   });
 

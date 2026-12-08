@@ -14,7 +14,7 @@ const { briefBlock } = require('./engine');
 const { SCENARIOS } = require('./architectureScenarios');
 const { STAGES } = require('./stages');
 const { assumptionsMarkdown } = require('./assumptions');
-const { buildTestPlan, testPlanMarkdown } = require('./testPlan');
+const { buildTestPlan, testPlanMarkdown, EVIDENCE_RULE } = require('./testPlan');
 const { code } = require('./util');
 const tag = (id) => (code(id) ? `${code(id)} · ` : '');
 
@@ -27,7 +27,7 @@ function implementerNotes(kind, approved = {}) {
     '> 2. Implementa **solo** lo que está dentro del MVP. Lo marcado como fuera del MVP no se construye.',
     '> 3. Respeta **exactamente** los nombres de tablas, columnas, rutas, códigos de estado y roles de los anexos: son el contrato entre frontend, backend y base de datos.',
     '> 4. La tabla de **Supuestos** registra decisiones tomadas sin información completa: trátalas como decisiones vigentes.',
-    `> 5. ${kind === 'SPECIFICATION' ? 'El Anexo F (**pruebas**) y el Anexo H (**criterios de aceptación**) definen cuándo está terminado: cada caso **dentro del MVP** debe quedar cubierto por una prueba automatizada (lo marcado como diferido o fuera de esta entrega no se implementa ni se prueba).' : 'La especificación del producto (documento hermano) define el qué; este documento define el cómo.'}`,
+    `> 5. ${kind === 'SPECIFICATION' ? `El Anexo F (**pruebas**) y el Anexo H (**criterios de aceptación**) definen cuándo está terminado: cada caso **dentro del MVP** debe quedar cubierto por una prueba automatizada (lo marcado como diferido o fuera de esta entrega no se implementa ni se prueba). ${EVIDENCE_RULE}` : 'La especificación del producto (documento hermano) define el qué; este documento define el cómo.'}`,
     '> 6. **Precedencia:** los anexos contienen el texto aprobado literal y mandan. El cuerpo explica y cita códigos; si alguna vez difiere de un anexo, vale el anexo.',
     '> 7. Si algo no está especificado, elige la opción más simple que sea coherente con estas decisiones y déjala anotada en el README.',
     `> 8. El anexo de **Decisiones complementarias** (${kind === 'SPECIFICATION' ? 'Anexo I' : 'en la Especificación, Anexo I'}) cierra vacíos que detectó la revisión final: **implementa cada corrección tal como está escrita**; donde corrija algo anterior, manda la corrección.`,
@@ -36,6 +36,31 @@ function implementerNotes(kind, approved = {}) {
 }
 
 const TITLES = { SPECIFICATION: 'Especificación del producto', ARCHITECTURE: 'Arquitectura definitiva' };
+
+/**
+ * Los pasos del recorrido se citan como R01, R02… (su posición en el Anexo
+ * J.0). La IA del MVP a veces los nombra P01, P02…, que choca con otros
+ * códigos del caso (por ejemplo, pacientes de prueba P01–P03). Se normalizan
+ * antes de redactar y de armar los anexos, así cuerpo y anexos citan lo mismo.
+ */
+function withFlowCodes(approved = {}) {
+  const flow = approved.MVP?.data?.mainFlow;
+  if (!Array.isArray(flow) || !flow.length) return approved;
+  const mainFlow = flow.map((s, i) => ({ ...s, id: `R${String(i + 1).padStart(2, '0')}` }));
+  return { ...approved, MVP: { ...approved.MVP, data: { ...approved.MVP.data, mainFlow } } };
+}
+
+/**
+ * Las observaciones de la revisión final citan secciones del caso del
+ * cliente ("(secciones 6 y 15.1)", "(sección 8, Calcular reposición…)"),
+ * útiles para el equipo pero rotas para quien solo recibe los documentos.
+ */
+function stripCaseSections(text) {
+  return String(text || '')
+    .replace(/\s*\((?:[^()]*?;\s*)?secci(?:ón|ones)\s+\d[^()]*\)/gi, '')
+    .replace(/\s*\b(?:en|de|según)\s+(?:la\s+|las\s+)?secci(?:ón|ones)\s+\d+(?:\.\d+)*(?:\s*(?:,|y|o)\s*\d+(?:\.\d+)*)*/gi, '')
+    .replace(/ +([,;:]|\.(?=\s|$))/g, '$1');
+}
 
 function endpointsTable(api) {
   const rows = api.endpoints.map((e) => {
@@ -209,8 +234,8 @@ function openIssuesAppendix(openIssues) {
   const title = (k) => STAGES.find((s) => s.key === k)?.title || k;
   return list
     .map((i, n) => {
-      const fixes = (i.fixes || []).map((f) => `   - **${title(f.stage)}:** ${f.change}`).join('\n');
-      return `${n + 1}. ${i.message}${fixes ? `\n   - **Decisión a implementar:**\n${fixes.replace(/^ {3}- /gm, '     - ')}` : ''}`;
+      const fixes = (i.fixes || []).map((f) => `   - **${title(f.stage)}:** ${stripCaseSections(f.change)}`).join('\n');
+      return `${n + 1}. ${stripCaseSections(i.message)}${fixes ? `\n   - **Decisión a implementar:**\n${fixes.replace(/^ {3}- /gm, '     - ')}` : ''}`;
     })
     .join('\n');
 }
@@ -248,10 +273,11 @@ function appendix(kind, approved, openIssues) {
   }
 
   const sc = SCENARIOS.find((s) => s.id === arch?.selectedId);
+  const extra = (openIssues || []).some((i) => i?.fixes?.length) ? ', más lo que agreguen las decisiones complementarias del Anexo I' : '';
   return [
     '## Anexo A — Arquitectura elegida',
     sc
-      ? `Arquitectura elegida: **${sc.name}**. Las tecnologías concretas son las de las secciones 3 a 5 y los anexos de este documento${api ? `; la API vive bajo \`${api.baseUrl}\`` : ''}.`
+      ? `Patrón de partida elegido: **${sc.name}**. Es el patrón general; las tecnologías y proveedores concretos (incluido dónde corre cada servicio externo) son los de las secciones 3 a 7 y los anexos de este documento, y mandan sobre el nombre del patrón${api ? `. La API vive bajo \`${api.baseUrl}\`` : ''}.`
       : '_Sin escenario seleccionado._',
     '## Anexo B — Variables de entorno',
     arch?.operations.envVars.length
@@ -264,15 +290,16 @@ function appendix(kind, approved, openIssues) {
     '## Anexo D — Contratos que viven en la Especificación del producto',
     [
       'Para que exista **una sola fuente de verdad**, estos contratos no se repiten aquí; están en la Especificación del producto, que se entrega junto con este documento:',
-      `- **Esquema SQL completo** (tablas, columnas, claves, índices, ON DELETE): Anexo A${db ? ` — ${db.entities.length} tablas: ${db.entities.map((e) => `\`${e.name}\``).join(', ')}.` : '.'}`,
-      `- **Endpoints** (ruta, roles, parámetros, validaciones y códigos de respuesta): Anexo C${api ? ` — ${api.endpoints.length} endpoints bajo \`${api.baseUrl}\`.` : '.'}`,
+      `- **Esquema SQL completo** (tablas, columnas, claves, índices, ON DELETE): Anexo A${db ? ` — ${db.entities.length} tablas: ${db.entities.map((e) => `\`${e.name}\``).join(', ')}${extra}.` : '.'}`,
+      `- **Endpoints** (ruta, roles, parámetros, validaciones y códigos de respuesta): Anexo C${api ? ` — ${api.endpoints.length} endpoints bajo \`${api.baseUrl}\`${extra}.` : '.'}`,
       '- **Supuestos** asumidos durante la definición: Anexo E.',
       '- **Decisiones complementarias** de la revisión final (vinculantes): Anexo I.',
     ].join('\n'),
   ].join('\n\n');
 }
 
-function buildDocumentMessages(kind, project, approved) {
+function buildDocumentMessages(kind, project, approvedRaw) {
+  const approved = withFlowCodes(approvedRaw);
   const data = Object.entries(approved)
     .map(([k, v]) => `### ${k}\n${JSON.stringify(v.data)}`)
     .join('\n\n');
@@ -324,7 +351,8 @@ REGLAS DEL ENTREGABLE (la IA que implementa SOLO recibe estos dos documentos):
 - Usa exactamente los nombres de tablas, columnas, rutas, roles y códigos (RN, API, CU, CA...) de los datos aprobados; no inventes abreviaturas ni alias de rutas.${api ? `\n- La API vive bajo \`${api.baseUrl}\`: no propongas otro prefijo ni versión (nada de "/v1" si no está aprobado).` : ''}
 - Todo código que cites (RNF, datos de prueba, usuarios de prueba…) debe quedar DEFINIDO dentro de este documento: si no está en los datos aprobados, transcribe su contenido desde el documento base en la sección que corresponda; nunca dejes un código sin definir.
 - UNA SOLA VERSIÓN DE CADA DECISIÓN: los anexos (que agrega el sistema) traen el texto aprobado literal de reglas, requisitos, endpoints, pantallas, SQL, supuestos y capacidades. En el cuerpo NO los copies ni los parafrasees: explica cómo encajan, por qué, y cita el código (RN19, API33, UI04). Una regla escrita dos veces termina diciendo dos cosas distintas.
-- Sé breve: el cuerpo completo debe caber en unos ${kind === 'SPECIFICATION' ? '25.000' : '20.000'} caracteres. Lo que sobra es ruido para quien implementa.
+- Sé breve: el cuerpo completo debe caber en unos ${kind === 'SPECIFICATION' ? '16.000' : '14.000'} caracteres. Lo que sobra es ruido para quien implementa. Si una sección queda cubierta por un anexo, escribe solo lo que el anexo NO dice (cómo encaja, qué conflicto resuelve, qué orden seguir) en 2 a 5 líneas y remite; nunca la resumas.${kind === 'ARCHITECTURE' ? '\n- NO repitas la Especificación del producto (problema, usuarios, reglas, endpoints, pantallas, casos borde, datos de prueba, criterios): cita sus códigos. Cada dato fijo (versiones, plazos, matrices) se escribe UNA sola vez en este documento, en la sección que le corresponde; en las demás se cita.' : ''}
+- Los pasos del recorrido principal se citan como R01, R02… (Anexo J.0).
 - Si dos datos aprobados no calzan, quédate con el más específico y dilo en una línea en "Riesgos técnicos"; no dejes las dos versiones.${sc ? `\nArquitectura seleccionada: ${sc.name}. Es solo el patrón general: las tecnologías, proveedores y despliegue concretos salen de las decisiones aprobadas (ARCHITECTURE: auth, operations, capabilities, compatibility, assumptions); no agregues tecnologías que no estén aprobadas.` : ''}
 Devuelve SOLO el Markdown con esta estructura (los anexos con SQL y tablas completas los agrega el sistema después, no los repitas):
 ${structure}`,
@@ -373,7 +401,8 @@ const INTERNAL_LABELS = {
   requirements: 'los requisitos (Especificación, Anexo J)',
 };
 
-function assemble(kind, body, approved, openIssues = []) {
+function assemble(kind, body, approvedRaw, openIssues = []) {
+  const approved = withFlowCodes(approvedRaw);
   // Los títulos del prompt llevan instrucciones entre paréntesis para la IA; en el entregable sobran
   let text = stripSourceRefs(body.trim().replace(/^(#{2,3} \d+[a-z]?\.[^(\n]*?)\s*\([^\n]*\)\s*$/gm, '$1'));
   // Las instrucciones van justo después del título (o al inicio si la IA no puso título)
@@ -384,4 +413,4 @@ function assemble(kind, body, approved, openIssues = []) {
   return `${text}\n\n---\n\n${stripSourceRefs(appendix(kind, approved, openIssues))}\n`;
 }
 
-module.exports = { TITLES, buildDocumentMessages, assemble, endpointsTable, implementerNotes, stripSourceRefs };
+module.exports = { TITLES, buildDocumentMessages, assemble, endpointsTable, implementerNotes, stripSourceRefs, stripCaseSections, withFlowCodes };

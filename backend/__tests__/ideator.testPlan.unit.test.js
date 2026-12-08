@@ -92,7 +92,13 @@ describe('Plan de pruebas por proyecto', () => {
     const derived = all.filter((t) => t.area !== 'Casos borde');
     expect(derived.length).toBeGreaterThan(0);
     expect(md).toMatch(/### F.1 Reglas de cobertura/);
-    expect(md).toContain(`(${derived.length} pruebas)`);
+    // Reglas, autorización y validaciones piden dos casos por elemento (el que cumple y el que se rechaza)
+    const twice = (t) => t.area === 'Reglas de negocio' || t.area === 'Autorización' || t.area.startsWith('Validaciones');
+    const expected = derived.reduce((n, t) => n + (twice(t) ? 2 : 1), 0);
+    expect(md).toContain(`(${expected} pruebas)`);
+    expect(md).toContain(`| Reglas de negocio | Unitaria | Por cada regla RN del Anexo J.3: un caso que la cumple y uno que intenta violarla; la violación se rechaza con un error claro y sin guardar cambios. | ${2 * derived.filter((t) => t.area === 'Reglas de negocio').length} |`);
+    // No promete "todo automatizado" sin decir qué pasa con lo que exige un dispositivo o proveedor real
+    expect(md).toMatch(/evidencia manual registrada/);
     // Sin IDs internos que se salten ni referencias a la interfaz de Ideator
     expect(md).not.toMatch(/\| T[UF]-\d+ \|/);
     expect(md).not.toMatch(/pestaña/i);
