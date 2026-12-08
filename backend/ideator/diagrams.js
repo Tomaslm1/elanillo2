@@ -54,6 +54,13 @@ function navigationMap(fe) {
   return lines.join('\n');
 }
 
+/** DEFAULT válido en SQL: números, booleanos, NULL, funciones y literales ya citados van tal cual; el resto como texto. */
+function sqlDefault(v) {
+  const s = String(v).trim();
+  if (/^-?\d+(\.\d+)?$/.test(s) || /^(true|false|null)$/i.test(s) || /^'.*'$/.test(s) || /\(.*\)/.test(s) || /^(CURRENT_TIMESTAMP|CURRENT_DATE|CURRENT_TIME|LOCALTIMESTAMP)$/i.test(s)) return s;
+  return `'${s.replace(/'/g, "''")}'`;
+}
+
 /** Parte un texto en líneas de ~100 caracteres (para comentarios SQL). */
 function wrap(text, width = 100) {
   const lines = [];
@@ -82,7 +89,7 @@ function sqlSchema(db) {
     const cols = e.attributes.map((a) => {
       const parts = [`  ${q(a.name)} ${typeSql(a.type)}`];
       if (a.required) parts.push('NOT NULL');
-      if (a.default) parts.push(`DEFAULT ${a.default}`);
+      if (a.default) parts.push(`DEFAULT ${sqlDefault(a.default)}`);
       if (a.values?.length) parts.push(`CHECK (${q(a.name)} IN (${a.values.map((v) => `'${String(v).replace(/'/g, "''")}'`).join(', ')}))`);
       return parts.join(' ');
     });
@@ -92,8 +99,11 @@ function sqlSchema(db) {
       .filter((a) => a.unique && !a.primaryKey)
       .forEach((a) => cols.push(`  UNIQUE (${q(a.name)})`));
     // La descripción aprobada también es restricción (parciales, compuestas, de transición): va como comentario
-    const head = [code(e.id), e.description].filter(Boolean).join(' · ');
-    const doc = head ? `${wrap(head).map((l) => `-- ${l}`).join('\n')}\n` : '';
+    const lines = [
+      `${code(e.id) ? `${code(e.id)} · ` : ''}${e.name}`,
+      ...(e.description ? wrap(`Reglas OBLIGATORIAS de esta tabla (las que no estén abajo como SQL, impleméntalas en el DDL con CHECK, UNIQUE parcial, EXCLUDE o trigger): ${e.description}`) : []),
+    ];
+    const doc = `${lines.map((l) => `-- ${l}`).join('\n')}\n`;
     return `${doc}CREATE TABLE ${q(e.name)} (\n${cols.join(',\n')}\n);`;
   });
   const fks = [];

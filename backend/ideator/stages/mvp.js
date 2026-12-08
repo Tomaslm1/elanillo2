@@ -81,7 +81,7 @@ Pasos de casos de uso: breves (una línea cada uno). Criterios de aceptación: v
       features,
       mainFlow: withIds(
         arr(d.mainFlow)
-          .map((s) => ({ id: s.id, actor: str(s.actor, 120), action: str(s.action, 500), featureId: str(s.featureId, 60) || null }))
+          .map((s) => ({ id: s.id, actor: str(s.actor, 120), action: str(s.action, 4000), featureId: str(s.featureId, 60) || null }))
           .filter((s) => s.action),
         'step'
       ),
@@ -122,12 +122,12 @@ Pasos de casos de uso: breves (una línea cada uno). Criterios de aceptación: v
         arr(d.useCases)
           .map((u) => ({
             id: u.id,
-            code: str(u.code, 20),
+            code: str(u.code, 60),
             name: str(u.name, 200),
             actor: str(u.actor, 120),
-            preconditions: str(u.preconditions, 1000),
-            steps: strList(u.steps, 500),
-            result: str(u.result, 1000),
+            preconditions: str(u.preconditions, 4000),
+            steps: strList(u.steps, 2000),
+            result: str(u.result, 4000),
             featureId: featureRef(u.featureId),
           }))
           .filter((u) => u.name),
@@ -137,9 +137,9 @@ Pasos de casos de uso: breves (una línea cada uno). Criterios de aceptación: v
         arr(d.acceptanceCriteria)
           .map((c) => ({
             id: c.id,
-            code: str(c.code, 20),
-            criterion: str(c.criterion, 1000),
-            expected: str(c.expected, 1000),
+            code: str(c.code, 60),
+            criterion: str(c.criterion, 4000),
+            expected: str(c.expected, 4000),
             featureId: featureRef(c.featureId),
           }))
           .filter((c) => c.criterion),

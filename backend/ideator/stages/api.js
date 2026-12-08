@@ -8,8 +8,8 @@ function param(p) {
     name: str(p.name, 80),
     type: str(p.type, 60) || 'string',
     required: p.required === undefined ? true : bool(p.required),
-    description: str(p.description, 300),
-    validation: str(p.validation, 300),
+    description: str(p.description, 4000),
+    validation: str(p.validation, 4000),
   };
 }
 
@@ -67,7 +67,7 @@ Reglas (el sistema las revisa automáticamente; cúmplelas TODAS en cada endpoin
   normalize(d = {}) {
     return {
       baseUrl: str(d.baseUrl, 100) || '/api',
-      auth: { scheme: str(d.auth?.scheme, 200), description: str(d.auth?.description) },
+      auth: { scheme: str(d.auth?.scheme, 4000), description: str(d.auth?.description) },
       endpoints: withIds(
         arr(d.endpoints)
           .map((e) => {
@@ -78,12 +78,12 @@ Reglas (el sistema las revisa automáticamente; cúmplelas TODAS en cada endpoin
               id: e.id,
               method: String(e.method || '').toUpperCase(),
               path,
-              summary: str(e.summary, 300),
+              summary: str(e.summary, 4000),
               entity: e.entity ? slug(e.entity) : null,
               requiresAuth: e.requiresAuth === undefined ? true : bool(e.requiresAuth),
               roles: strList(e.roles, 80),
               requiresMembership: bool(e.requiresMembership),
-              authorization: str(e.authorization, 500),
+              authorization: str(e.authorization, 4000),
               params: {
                 path: arr(p.path).map(param).filter((x) => x.name),
                 query: arr(p.query).map(param).filter((x) => x.name),
@@ -91,7 +91,7 @@ Reglas (el sistema las revisa automáticamente; cúmplelas TODAS en cada endpoin
                 body: arr(p.body).map(param).filter((x) => x.name),
               },
               responses: arr(e.responses)
-                .map((r) => ({ status: Number(r.status), description: str(r.description, 300) }))
+                .map((r) => ({ status: Number(r.status), description: str(r.description, 4000) }))
                 .filter((r) => r.status),
             };
           })

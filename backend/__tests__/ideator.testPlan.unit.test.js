@@ -87,13 +87,17 @@ describe('Plan de pruebas por proyecto', () => {
   test('en el documento final, lo derivado de otros anexos se resume en reglas de cobertura con su cantidad', () => {
     const plan = buildTestPlan(approve(ALL));
     const md = testPlanMarkdown(plan, { compact: true });
-    const derived = [...plan.unit, ...plan.functional].filter((t) => /^(Modelo de datos|Validaciones|API ·|Reglas de negocio$|Autorización$)/.test(t.area));
+    const all = [...plan.unit, ...plan.functional];
+    const edge = all.filter((t) => t.area === 'Casos borde');
+    const derived = all.filter((t) => t.area !== 'Casos borde');
     expect(derived.length).toBeGreaterThan(0);
-    expect(md).toMatch(/### F.1 Cobertura derivada de los contratos/);
+    expect(md).toMatch(/### F.1 Reglas de cobertura/);
     expect(md).toContain(`(${derived.length} pruebas)`);
-    derived.forEach((t) => expect(md).not.toContain(`| ${t.id} |`));
-    // Lo que no se deriva de otro anexo se mantiene fila por fila y con el mismo ID que la pestaña "Pruebas"
-    [...plan.unit, ...plan.functional].filter((t) => !derived.includes(t)).forEach((t) => expect(md).toContain(`| ${t.id} |`));
+    // Sin IDs internos que se salten ni referencias a la interfaz de Ideator
+    expect(md).not.toMatch(/\| T[UF]-\d+ \|/);
+    expect(md).not.toMatch(/pestaña/i);
+    expect(md).toMatch(new RegExp(`### F.2 Casos borde \\(${edge.length}\\)`));
+    edge.forEach((t) => expect(md).toContain(t.expected));
     expect(md.length).toBeLessThan(testPlanMarkdown(plan).length);
   });
 });

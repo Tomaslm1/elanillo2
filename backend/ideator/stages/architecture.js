@@ -145,13 +145,13 @@ ${CAPABILITY_KEYS.map((k) => `    "${k}": "${CAPABILITIES[k].ask} — o 'No apli
         docker: str(d.operations?.docker),
         deployment: str(d.operations?.deployment),
         envVars: arr(d.operations?.envVars)
-          .map((v) => ({ name: str(v.name, 100).toUpperCase(), description: str(v.description, 300) }))
+          .map((v) => ({ name: str(v.name, 100).toUpperCase(), description: str(v.description, 4000) }))
           .filter((v) => v.name),
-        environments: strList(d.operations?.environments, 60),
+        environments: strList(d.operations?.environments, 1000),
         observability: str(d.operations?.observability),
       },
       compatibility: arr(d.compatibility)
-        .map((c) => ({ level: c.level === 'error' ? 'error' : 'warning', message: str(c.message, 500) }))
+        .map((c) => ({ level: c.level === 'error' ? 'error' : 'warning', message: str(c.message, 4000) }))
         .filter((c) => c.message),
     };
   },

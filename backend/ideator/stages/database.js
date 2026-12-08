@@ -77,7 +77,7 @@ module.exports = {
           from: slug(r.from),
           to: slug(r.to),
           type: RELATION_TYPES.includes(r.type) ? r.type : '1:N',
-          description: str(r.description, 300),
+          description: str(r.description, 4000),
         }))
         .filter((r) => r.from && r.to),
     };

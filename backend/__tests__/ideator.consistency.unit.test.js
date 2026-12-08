@@ -5,7 +5,7 @@ describe('Correcciones recomendadas en la revisión de consistencia', () => {
   test('el prompt pide "fixes" por etapa y un máximo de observaciones', () => {
     const [system] = consistency.buildConsistencyMessages({ name: 'P' }, {});
     expect(system.content).toMatch(/"fixes"/);
-    expect(system.content).toMatch(/Máximo 6 observaciones/);
+    expect(system.content).toMatch(/Máximo 8 observaciones/);
   });
 
   test('normaliza: etapas válidas, correcciones ordenadas, errores primero y textos recortados', () => {
@@ -80,9 +80,9 @@ describe('Correcciones recomendadas en la revisión de consistencia', () => {
     ]);
   });
 
-  test('limita a 6 observaciones y tolera respuestas vacías', () => {
+  test('limita a 8 observaciones y tolera respuestas vacías', () => {
     const many = Array.from({ length: 20 }, (_, i) => ({ severity: 'warning', message: `obs ${i}` }));
-    expect(consistency.normalizeIssues({ issues: many })).toHaveLength(6);
+    expect(consistency.normalizeIssues({ issues: many })).toHaveLength(8);
     expect(consistency.normalizeIssues(null)).toEqual([]);
     expect(consistency.normalizeIssues({ issues: 'x' })).toEqual([]);
   });

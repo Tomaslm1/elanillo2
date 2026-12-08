@@ -152,6 +152,8 @@ Reglas:
 - En "checklist", escribe cada "label" como pregunta entendible por alguien no técnico, con la recomendación entre paréntesis (ej.: "¿Responder 'no encontrado' en vez de 'prohibido' para no revelar pacientes ajenos? (recomendado: sí)").
 - SUPUESTOS: nunca asumas en silencio. Si el usuario no sabe algo, dice "asume lo que te parezca" o tú completas algo que él no dijo, regístralo en "data.assumptions" (text, reason, impact) y menciónalo en tu respuesta. impact "high" = cambia de forma significativa el modelo de datos, la API, la interfaz o la arquitectura: déjalo con confirmed=false y pide confirmación explícita. Cuando el usuario acepte un supuesto, ponlo confirmed=true. Conserva los supuestos existentes (mismo id) y no cambies los que tengan source "user" ni des por no confirmado uno que ya está confirmado.
 - Revisa activamente los casos menos evidentes: falta de información, acciones que no se pueden completar, permisos insuficientes, recursos inexistentes, datos inválidos y servicios externos caídos.
+- UNA SOLA FUENTE DE VERDAD: cada regla se escribe UNA vez, en la etapa que la decide. En "data" NO copies ni parafrasees reglas de etapas anteriores ni del documento base: cítalas por su código (ej.: "aplica RN19") y escribe solo lo que ESTA etapa agrega (columna, validación, respuesta, pantalla). Cada copia extra es una versión que puede quedar distinta.
+- Textos de "data" concretos y completos, sin nombres de campos internos (nada de "operations.deployment") ni el nombre de esta herramienta.
 - Cuando no queden bloqueantes, dile que puede aprobar la etapa.
 - No avances a temas de otras etapas.`;
 }
