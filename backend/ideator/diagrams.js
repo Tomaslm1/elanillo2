@@ -9,9 +9,10 @@ const safe = (s) => String(s || '').replace(/[^A-Za-z0-9_]/g, '_') || 'x';
 const label = (s) => String(s || '').replace(/["\n\r]/g, ' ').slice(0, 80);
 
 /** Diagrama entidad-relación en sintaxis Mermaid (erDiagram). */
-function erDiagram(db) {
+function erDiagram(db, { attributes = true } = {}) {
   const lines = ['erDiagram'];
   db.entities.forEach((e) => {
+    if (!attributes) return;
     lines.push(`  ${safe(e.name)} {`);
     e.attributes.forEach((a) => {
       const keys = [a.primaryKey && 'PK', a.references && 'FK', a.unique && !a.primaryKey && 'UK'].filter(Boolean).join(',');

@@ -83,4 +83,17 @@ describe('Plan de pruebas por proyecto', () => {
     expect(md).toMatch(/\| TU-01 \| Reglas de negocio \| A \/ B C \|/);
     expect(testPlanMarkdown(buildTestPlan({}))).toMatch(/Sin decisiones aprobadas/);
   });
+
+  test('en el documento final, lo derivado de otros anexos se resume en reglas de cobertura con su cantidad', () => {
+    const plan = buildTestPlan(approve(ALL));
+    const md = testPlanMarkdown(plan, { compact: true });
+    const derived = [...plan.unit, ...plan.functional].filter((t) => /^(Modelo de datos|Validaciones|API ·|Reglas de negocio$|Autorización$)/.test(t.area));
+    expect(derived.length).toBeGreaterThan(0);
+    expect(md).toMatch(/### F.1 Cobertura derivada de los contratos/);
+    expect(md).toContain(`(${derived.length} pruebas)`);
+    derived.forEach((t) => expect(md).not.toContain(`| ${t.id} |`));
+    // Lo que no se deriva de otro anexo se mantiene fila por fila y con el mismo ID que la pestaña "Pruebas"
+    [...plan.unit, ...plan.functional].filter((t) => !derived.includes(t)).forEach((t) => expect(md).toContain(`| ${t.id} |`));
+    expect(md.length).toBeLessThan(testPlanMarkdown(plan).length);
+  });
 });

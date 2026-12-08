@@ -64,6 +64,7 @@ describe('Supuestos', () => {
     const approved = approvedFrom({ MVP: { assumptions: [{ text: 'Pagos | fuera', reason: 'Acota el MVP', impact: 'high', confirmed: true, source: 'user' }] } });
     const md = assumptionsMarkdown(approved, STAGES);
     expect(md).toMatch(/\| MVP y requisitos \| Pagos \/ fuera \| Acota el MVP \| alto \| Sí \| Equipo \|/);
+    expect(md).toMatch(/^\| Área \| Supuesto/);
   });
 
   test('sin supuestos, la tabla lo dice explícitamente', () => {
@@ -81,17 +82,51 @@ describe('Documentos finales: partes determinísticas', () => {
     expect(doc).toMatch(/Instrucciones para quien implemente/);
     expect(doc).toMatch(/## Anexo E — Supuestos/);
     expect(doc).toMatch(/## Anexo F — Pruebas unitarias y funcionales/);
-    expect(doc).toMatch(/### F.1 Pruebas unitarias/);
-    expect(doc).toMatch(/### F.2 Pruebas funcionales/);
+    expect(doc).toMatch(/### F.1 Cobertura derivada de los contratos/);
+    expect(doc).toMatch(/## Anexo J — Funcionalidades, requisitos, reglas de negocio[\s\S]*### J.3 Reglas de negocio/);
+    expect(doc).toMatch(/### F.3 Pruebas funcionales específicas/);
     expect(doc.indexOf('Instrucciones')).toBeLessThan(doc.indexOf('## 1. Resumen'));
   });
 
-  test('la arquitectura incluye instrucciones y supuestos, pero no repite el plan de pruebas', () => {
+  test('la arquitectura no duplica los contratos de la especificación (una sola fuente de verdad)', () => {
     const doc = documents.assemble('ARCHITECTURE', 'Sin título', approved);
     expect(doc.startsWith('> **Instrucciones')).toBe(true);
-    expect(doc).toMatch(/## Anexo E — Supuestos/);
     expect(doc).not.toMatch(/Pruebas unitarias y funcionales/);
-    expect(doc).toMatch(/## Anexo F — Capacidades del sistema/);
+    expect(doc).not.toMatch(/CREATE TABLE/);
+    expect(doc).not.toMatch(/\| Supuesto \|/);
+    expect(doc).toMatch(/## Anexo C — Capacidades del sistema/);
+    expect(doc).toMatch(/## Anexo D — Contratos que viven en la Especificación[\s\S]*Anexo A[\s\S]*Anexo C[\s\S]*Anexo E/);
+  });
+
+  test('las instrucciones fijan la ruta base aprobada de la API en ambos documentos', () => {
+    const base = approved.API.data.baseUrl;
+    for (const kind of ['SPECIFICATION', 'ARCHITECTURE']) {
+      expect(documents.assemble(kind, '# X', approved)).toContain(`cuelgan de \`${base}\``);
+      expect(documents.buildDocumentMessages(kind, { name: 'P' }, approved)[0].content).toContain(`La API vive bajo \`${base}\``);
+    }
+  });
+
+  test('el texto aprobado de requisitos, reglas y operación va literal en anexos (el cuerpo solo lo resume)', () => {
+    const spec = documents.assemble('SPECIFICATION', '# X', approved);
+    expect(spec).toMatch(/### J.3 Reglas de negocio\n\n- \*\*rn_1\*\* Un bloque solo puede reservarse una vez/);
+    expect(spec).toMatch(/### F.1 Cobertura[\s\S]*\| Reglas de negocio \| Unitaria \| Por cada regla RN del Anexo J.3/);
+    const arch = documents.assemble('ARCHITECTURE', '# X', { ...approved, ARCHITECTURE: { number: 1, data: getStage('ARCHITECTURE').normalize(F.ARCHITECTURE_AI) } });
+    expect(arch).not.toMatch(/\| Ambientes \|  \|/);
+    expect(arch).toMatch(/## Anexo B.1 — Autenticación y operación[\s\S]*\| Sesión \/ token \| JWT corto \+ refresh \|/);
+    const [sys] = documents.buildDocumentMessages('SPECIFICATION', { name: 'P' }, approved);
+    expect(sys.content).toMatch(/9\. Reglas de negocio .*Anexo J/);
+  });
+
+  test('quita las citas al documento base: la IA que implementa no lo recibe', () => {
+    const strip = documents.stripSourceRefs;
+    expect(strip('Son metas (§§11, 16–17).')).toBe('Son metas.');
+    expect(strip('Viene del **supuesto SBD02** (documento base, §§4.3, 13).')).toBe('Viene del **supuesto SBD02**.');
+    expect(strip('Reglas (RN13–RN16; §§7–8.2). Sigue')).toBe('Reglas (RN13–RN16). Sigue');
+    expect(strip('Precisión del equipo sobre §§8.2 y 13.2: la toma')).toBe('Precisión del equipo: la toma');
+    expect(strip('Reales. Las referencias `§` remiten a *caso.md*. Sigue')).toBe('Reales. Sigue');
+    expect(strip('Precio 1,5 y 2 (sin cambios)')).toBe('Precio 1,5 y 2 (sin cambios)');
+    const doc = documents.assemble('SPECIFICATION', '# X\n\n## 1. Resumen\nRegla (§3) aplicada según el documento base.', approved);
+    expect(doc).not.toMatch(/§\s?\d|documento base/);
   });
 
   test('la especificación incluye casos de uso y criterios de aceptación; la arquitectura, sus capacidades', () => {
@@ -100,6 +135,8 @@ describe('Documentos finales: partes determinísticas', () => {
     expect(spec).toMatch(/## Anexo H — Criterios de aceptación/);
     const arch = documents.assemble('ARCHITECTURE', '# X', approved);
     expect(arch).toMatch(/\| Tareas de fondo \|/);
+    expect(spec).toMatch(/## Anexo B — Diagrama entidad-relación/);
+    expect(spec).not.toMatch(/erDiagram\n\s+\w+ \{/);
     const open = [{ severity: 'warning', message: 'Agregar el id del tratamiento a las alertas', fixes: [{ stage: 'API', change: 'Incluir tratamiento_id' }] }];
     const withOpen = documents.assemble('SPECIFICATION', '# X', approved, open);
     expect(withOpen).toMatch(/## Anexo I — Observaciones abiertas[\s\S]*1\. Agregar el id del tratamiento[\s\S]*\*\*API:\*\* Incluir tratamiento_id/);
