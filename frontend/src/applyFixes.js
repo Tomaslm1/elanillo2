@@ -8,7 +8,7 @@ import { get, post } from './api';
  *     pide a la IA en el chat de esa etapa (queda registro en la conversación).
  *  3. Si la etapa queda sin bloqueantes, la aprueba; si no, se detiene para
  *     que el equipo la revise.
- *  4. Vuelve a validar la consistencia.
+ *  4. Vuelve a validar la consistencia (seguimiento: solo contradicciones).
  */
 export const STAGE_ORDER = ['PROBLEM', 'MVP', 'DATABASE', 'API', 'FRONTEND', 'ARCHITECTURE'];
 const MAX_MESSAGE = 3800;
@@ -27,7 +27,7 @@ export function planFixes(issues) {
 
 /** Arma los mensajes para la IA, sin pasar el límite de 4.000 caracteres por mensaje. */
 function messagesFor(fixes) {
-  const header = 'Corrección desde la revisión final (aplícala en esta etapa y conserva todo lo demás):';
+  const header = 'Corrección desde la revisión final: cambia SOLO lo que se nombra abajo; todo lo demás queda idéntico (mismos textos, ids y elementos):';
   const parts = fixes.map((f, i) => `${i + 1}. ${f.change}\n   Motivo: ${f.reason}`);
   const out = [];
   let current = header;
@@ -69,7 +69,8 @@ export async function applyFixes(projectId, issues, onStep) {
       for (let i = 0; i < msgs.length; i++) {
         const text = `Pidiendo a la IA la corrección${msgs.length > 1 ? ` (${i + 1}/${msgs.length})` : ''}`;
         onStep({ stage: key, text, status: 'running' });
-        await post(`${base}/stages/${key}/messages`, { content: msgs[i] });
+        // source 'review': el servidor conserva lo que la corrección no nombra (backend/ideator/patch.js)
+        await post(`${base}/stages/${key}/messages`, { content: msgs[i], source: 'review' });
         onStep({ stage: key, text, status: 'done' });
       }
     }
@@ -81,13 +82,22 @@ export async function applyFixes(projectId, issues, onStep) {
       onStep({ stage: key, text: `Quedaron ${blocking.length} pendiente(s) bloqueante(s): revisa la etapa y apruébala`, status: 'error' });
       return { ok: false, stoppedAt: key };
     }
+    // La misma verificación que al aprobar a mano: una corrección no puede dejar contradicciones nuevas con lo anterior
+    onStep({ stage: key, text: 'Verificando contradicciones con lo aprobado', status: 'running' });
+    const check = await post(`${base}/stages/${key}/verify`);
+    if (check.issues?.length) {
+      onStep({ stage: key, text: `La corrección dejó ${check.issues.length} contradicción(es) con lo aprobado: revisa la etapa`, status: 'error' });
+      return { ok: false, stoppedAt: key };
+    }
+    onStep({ stage: key, text: 'Verificando contradicciones con lo aprobado', status: 'done' });
     onStep({ stage: key, text: 'Aprobando', status: 'running' });
     await post(`${base}/stages/${key}/approve`);
     onStep({ stage: key, text: 'Aprobada', status: 'done' });
   }
 
   onStep({ text: 'Validando la consistencia de nuevo', status: 'running' });
-  const review = await post(`${base}/review/consistency`);
+  // Las sugerencias aplicadas dejan de ser decisiones pendientes; la revalidación solo busca contradicciones
+  const review = await post(`${base}/review/consistency`, { applied: issues.map((i) => i.message) });
   onStep({ text: 'Validando la consistencia de nuevo', status: 'done' });
   return { ok: true, review };
 }

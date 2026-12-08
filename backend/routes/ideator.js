@@ -10,6 +10,7 @@ const { STAGES, getStage } = require('../ideator/stages');
 const { SCENARIOS } = require('../ideator/architectureScenarios');
 const { erDiagram, navigationMap } = require('../ideator/diagrams');
 const consistency = require('../ideator/consistency');
+const patch = require('../ideator/patch');
 const documents = require('../ideator/documents');
 const { buildTestPlan, testPlanMarkdown } = require('../ideator/testPlan');
 
@@ -154,7 +155,14 @@ router.post(`${base}/stages/:stage/messages`, canWrite, loadStage, async (req, r
     return handleKnownError(err, res);
   }
   const { state, parsed, raw } = result;
-  const reply = (parsed && typeof parsed.reply === 'string' && parsed.reply.trim()) || (parsed ? 'Listo, actualicé la etapa.' : raw);
+  let reply = (parsed && typeof parsed.reply === 'string' && parsed.reply.trim()) || (parsed ? 'Listo, actualicé la etapa.' : raw);
+
+  // Corrección desde la revisión final: solo cambia lo que la corrección nombra (ver ideator/patch.js)
+  if (req.body?.source === 'review' && parsed?.data) {
+    const { data, kept } = patch.keepUnmentioned(req.stage.key, state.data, parsed.data, content);
+    parsed.data = data;
+    if (kept.length) reply += `\n\n(Se conservaron tal como estaban ${kept.join(', ')}: la corrección no los nombraba.)`;
+  }
 
   // Primero se guarda el estado (con bloqueo optimista) y solo si resulta se
   // guardan los mensajes: así no quedan mensajes "huérfanos" ni se pisa a nadie.
@@ -341,6 +349,33 @@ router.post(`${base}/stages/ARCHITECTURE/select`, canWrite, async (req, res) => 
 });
 
 // ─── Aprobación formal y versiones ──────────────────────────────────────────
+
+// Verificación antes de aprobar: contradicciones del borrador con lo ya aprobado y con el documento base.
+// Lo que encuentra queda como bloqueante en el checklist de ESTA etapa, donde corregirlo no reabre nada.
+router.post(`${base}/stages/:stage/verify`, canWrite, loadStage, async (req, res) => {
+  const { projectId } = req.params;
+  const [project, state] = await Promise.all([prisma.project.findUnique({ where: { id: projectId } }), service.loadState(projectId, req.stage.key)]);
+  if (!state.exists) return res.status(409).json({ error: 'La etapa todavía no tiene contenido que verificar' });
+  if (state.status === 'APPROVED') return res.status(409).json({ error: 'La etapa ya está aprobada', code: 'STAGE_APPROVED' });
+  const ctx = await service.contextFor(projectId, req.stage.key);
+
+  let issues = [];
+  if (Object.keys(ctx).length || project.brief) {
+    try {
+      const parsed = engine.parseJsonReply(
+        await ai.chat(consistency.buildStageCheckMessages(project, req.stage, state.data, ctx), { json: true, maxTokens: ai.maxOutputTokens() })
+      );
+      issues = consistency.normalizeStageCheck(parsed);
+    } catch (err) {
+      return handleKnownError(err, res);
+    }
+  }
+  const others = (state.checklist || []).filter((i) => !(i.source === 'ai' && String(i.label).startsWith(consistency.STAGE_CHECK_PREFIX)));
+  const checklist = [...others, ...consistency.stageCheckItems(issues)];
+  await prisma.stageState.update({ where: { id: state.id }, data: { checklist } });
+  logActivity(projectId, req.user.sub, 'stage.verified', { stage: req.stage.key, version: state.version, contradictions: issues.length });
+  return res.json({ issues, state: stateView(req.stage, { ...state, checklist, data: req.stage.normalize(state.data) }) });
+});
 
 router.post(`${base}/stages/:stage/approve`, ownerOnly, loadStage, async (req, res) => {
   const { projectId } = req.params;
@@ -546,16 +581,22 @@ router.post(`${base}/review/consistency`, canWrite, async (req, res) => {
   ]);
   if (!Object.keys(approved).length) return res.status(409).json({ error: 'No hay etapas aprobadas que revisar' });
 
+  // Después de la primera revisión completa, las siguientes son de seguimiento: verifican las contradicciones
+  // y no vuelven a pedir lo que el equipo ya consideró (las sugerencias no aplicadas quedan para el Anexo I).
+  const previous = lastCheck?.detail?.issues || [];
+  const applied = new Set((Array.isArray(req.body?.applied) ? req.body.applied : []).map(String));
+  const considered = lastCheck ? previous.filter((i) => i.severity !== 'error' && !applied.has(i.message)) : undefined;
+  const previousErrors = lastCheck ? previous.filter((i) => i.severity === 'error') : previous;
+
   let parsed;
   try {
-    const previous = lastCheck?.detail?.issues || [];
     parsed = engine.parseJsonReply(
-      await ai.chat(consistency.buildConsistencyMessages(project, approved, previous), { json: true, maxTokens: ai.maxOutputTokens() })
+      await ai.chat(consistency.buildConsistencyMessages(project, approved, previousErrors, { considered }), { json: true, maxTokens: ai.maxOutputTokens() })
     );
   } catch (err) {
     return handleKnownError(err, res);
   }
-  const issues = consistency.normalizeIssues(parsed);
+  const issues = considered ? consistency.mergeFollowUp(parsed, considered) : consistency.normalizeIssues(parsed);
 
   await logActivity(projectId, req.user.sub, 'review.consistency', { versionsKey: consistency.versionsKey(approved), issues });
   const { approved: _a, ...review } = await reviewData(projectId);

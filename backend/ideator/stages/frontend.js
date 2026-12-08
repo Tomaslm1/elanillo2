@@ -118,6 +118,16 @@ module.exports = {
         }
       });
 
+    // Cada endpoint aprobado lo usa alguna pantalla (si no, o sobra en la API o falta su acción en pantalla)
+    if (ctx.API && d.screens.length) {
+      const used = new Set(d.screens.flatMap((s) => s.endpoints));
+      ctx.API.endpoints
+        .filter((e) => !used.has(`${e.method} ${e.path}`) && !used.has(`${e.method} ${ctx.API.baseUrl || ''}${e.path}`))
+        .forEach((e) =>
+          items.push(ruleItem(`fe.unused.${e.method}.${e.path}`, `Ninguna pantalla usa "${e.method} ${e.path}": agrega la acción en la pantalla que corresponda o explica por qué no tiene pantalla`, 'open'))
+        );
+    }
+
     // Vistas diferenciadas por rol cuando hay más de un tipo de usuario
     if (users.length > 1 && d.screens.length) {
       const differentiated =

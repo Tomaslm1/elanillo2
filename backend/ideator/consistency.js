@@ -10,7 +10,7 @@
  */
 const { STAGES } = require('./stages');
 const { pendingBlocking, briefBlock } = require('./engine');
-const { str, arr } = require('./util');
+const { str, arr, slug } = require('./util');
 
 const STAGE_KEYS = STAGES.map((s) => s.key);
 const MAX_ISSUES = 8;
@@ -151,7 +151,7 @@ function versionsKey(approved) {
  * - `previous`: observaciones de la revisión anterior. La IA primero verifica
  *   si se resolvieron, para que el ciclo revisar → corregir converja.
  */
-function buildConsistencyMessages(project, approved, previous = []) {
+function buildConsistencyMessages(project, approved, previous = [], { considered } = {}) {
   const data = STAGES.filter((s) => approved[s.key]).map((s) => `### ${s.title}\n${JSON.stringify(approved[s.key].data)}`).join('\n\n');
   const errorRule = project.brief
     ? `"error" (bloquea la generación de documentos) SOLO si hay una CONTRADICCIÓN REAL entre cosas ya escritas:
@@ -161,7 +161,22 @@ function buildConsistencyMessages(project, approved, previous = []) {
 Lo que FALTA no es error: una opción, botón, campo, caso o recorrido que todavía no está definido (aunque el documento base lo sugiera) es "warning". PRIORIZA como warning los VACÍOS QUE OBLIGARÍAN A QUIEN IMPLEMENTE A INVENTAR comportamiento observable (quién recibe qué aviso, qué pasa en tal estado, qué valores admite un campo, cómo obtiene el cliente un dato que necesita): su corrección debe ser una DECISIÓN concreta, porque si el equipo no la aplica igual queda en el documento final como decisión a implementar. También son "warning" los contratos que conviene precisar, las mejoras de diseño y los detalles que se resuelven al implementar. Ante la duda, "warning".`
     : `"error" (bloquea la generación de documentos) SOLO si hay una CONTRADICCIÓN REAL: dos etapas dicen cosas opuestas, o una etapa usa algo que NO EXISTE en la etapa de la que depende. Lo que falta o conviene mejorar es "warning".`;
   const prev = arr(previous).filter((i) => i && i.message);
-  const previousBlock = prev.length
+  const followUp = Array.isArray(considered);
+  const list = (items, withSeverity) => items.map((i, n) => `${n + 1}. ${withSeverity ? `[${i.severity === 'error' ? 'error' : 'warning'}] ` : ''}${i.message}`).join('\n');
+  // Seguimiento: ya hubo una revisión completa. Para que el ciclo converja, solo se buscan contradicciones;
+  // lo que el equipo ya consideró queda documentado y no se vuelve a pedir.
+  const followUpBlock = followUp
+    ? `\n\nREVISIÓN DE SEGUIMIENTO: ya hubo una revisión completa y el equipo decidió qué aplicar.${
+        prev.length ? `\nCONTRADICCIONES ANTERIORES (verifica cada una contra lo aprobado actual; si sigue, repórtala de nuevo como "error", ajustando la corrección si hace falta):\n${list(prev)}` : ''
+      }${
+        considered.length
+          ? `\nDECISIONES YA CONSIDERADAS (quedan documentadas como decisiones a implementar): NO las reportes de nuevo, ni reformuladas. Si lo aprobado ya resolvió alguna, pon su número en "resolved".\n${list(considered)}`
+          : ''
+      }\nEn esta revisión reporta SOLO contradicciones reales ("error"), incluidas las que hayan aparecido con los cambios recientes. NO agregues advertencias nuevas.`
+    : '';
+  const previousBlock = followUp
+    ? followUpBlock
+    : prev.length
     ? `\n\nREVISIÓN ANTERIOR (el equipo pudo haber aplicado correcciones desde entonces):\n${prev
         .map((i, n) => `${n + 1}. [${i.severity === 'error' ? 'error' : 'warning'}] ${i.message}`)
         .join('\n')}\nPRIMERO verifica cada una contra las decisiones aprobadas actuales: si se resolvió, NO la reportes; si sigue sin resolverse, repórtala de nuevo con la misma severidad (ajusta la corrección si hace falta). Después agrega observaciones nuevas solo si son importantes, aplicando el mismo criterio de severidad.`
@@ -174,7 +189,7 @@ ESCRIBE CORTO Y SIMPLE: el equipo lee esto en voz alta. "message": máximo 2 fra
 Para CADA observación, recomienda cómo corregirla en "fixes": incluye TODAS las etapas que deben cambiar para que el problema quede resuelto de una vez (máximo ${MAX_FIX_STAGES}): si el servicio y la pantalla tienen que cambiar, incluye API y FRONTEND en la misma observación; no dejes la mitad para otra ronda. No incluyas etapas que ya cumplen. "change": 1 o 2 frases, una instrucción concreta (qué agregar, quitar o cambiar, con el nombre real de la tabla, endpoint o pantalla). Cuida que la corrección no cree una contradicción nueva (por ejemplo, un campo "siempre presente" que en algún caso no existe).
 SEVERIDAD:
 ${errorRule}
-Responde SOLO un JSON: {"issues":[{"severity":"error|warning","stages":["${STAGE_KEYS.join('|')}"],"message":"en español: qué no calza y por qué importa","fixes":[{"stage":"${STAGE_KEYS.join('|')}","change":"qué cambiar en esa etapa"}]}]}.
+Responde SOLO un JSON: {"issues":[{"severity":"error|warning","stages":["${STAGE_KEYS.join('|')}"],"message":"en español: qué no calza y por qué importa","fixes":[{"stage":"${STAGE_KEYS.join('|')}","change":"qué cambiar en esa etapa"}]}]${followUp ? ',"resolved":[números de las decisiones ya consideradas que lo aprobado resolvió]' : ''}}.
 Máximo ${MAX_ISSUES} observaciones: primero los errores y luego solo las advertencias que de verdad importan; no reportes detalles menores. Si no hay problemas, {"issues":[]}.`,
     },
     {
@@ -182,6 +197,65 @@ Máximo ${MAX_ISSUES} observaciones: primero los errores y luego solo las advert
       content: `Proyecto "${project.name}"${briefBlock(project)}\n\nDecisiones aprobadas:\n\n${data}${previousBlock}`,
     },
   ];
+}
+
+/**
+ * Verificación de UNA etapa antes de aprobarla: solo contradicciones con las
+ * etapas ya aprobadas y con el documento base. Se corrige ahí mismo, sin
+ * reabrir nada; por eso es el lugar más barato para atraparlas. No produce
+ * sugerencias, así que no puede abrir un ciclo de mejoras.
+ */
+const MAX_STAGE_ISSUES = 5;
+function buildStageCheckMessages(project, stage, data, ctx = {}) {
+  const approvedBlock = STAGES.filter((s) => ctx[s.key])
+    .map((s) => `### ${s.title}\n${JSON.stringify(ctx[s.key])}`)
+    .join('\n\n');
+  return [
+    {
+      role: 'system',
+      content: `Eres un revisor técnico. Compara la etapa "${stage.title}" (BORRADOR, todavía sin aprobar) con las etapas YA APROBADAS que la preceden${project.brief ? ' y con el documento base del cliente' : ''}.
+Reporta SOLO CONTRADICCIONES REALES de este borrador:
+  (a) dice lo opuesto a algo ya aprobado (otra regla, otro estado, otro destinatario, otro límite);
+  (b) contradice una regla, caso de uso o caso borde EXPLÍCITO del documento base;
+  (c) usa algo que NO EXISTE en una etapa aprobada de la que depende (tabla, columna, endpoint, rol, funcionalidad, código).
+NO reportes vacíos, mejoras, detalles que se resuelven al implementar ni temas de etapas posteriores: eso no es una contradicción. La corrección va SIEMPRE en esta etapa (lo aprobado no se toca).
+ESCRIBE CORTO: "message" en máximo 2 frases, explicado por lo que le pasa al usuario; "change" en 1 frase concreta con el nombre real del elemento a cambiar. Máximo ${MAX_STAGE_ISSUES}.
+Responde SOLO un JSON: {"issues":[{"message":"...","change":"..."}]}. Si no hay contradicciones, {"issues":[]}.`,
+    },
+    {
+      role: 'user',
+      content: `Proyecto "${project.name}"${briefBlock(project)}\n\nEtapas aprobadas:\n\n${approvedBlock || '(ninguna)'}\n\nEtapa a verificar — ${stage.title} (borrador):\n${JSON.stringify(data)}`,
+    },
+  ];
+}
+
+function normalizeStageCheck(parsed) {
+  return arr(parsed?.issues)
+    .map((i) => ({ message: str(i?.message, 600), change: str(i?.change, 600) }))
+    .filter((i) => i.message)
+    .slice(0, MAX_STAGE_ISSUES);
+}
+
+/** Ítems bloqueantes del checklist para las contradicciones de la verificación (reemplazan a los de la verificación anterior). */
+const STAGE_CHECK_PREFIX = 'Contradicción con lo aprobado:';
+function stageCheckItems(issues) {
+  return issues.map((i) => {
+    const full = `${STAGE_CHECK_PREFIX} ${i.message}${i.change ? ` Cómo: ${i.change}` : ''}`;
+    const label = full.length > 300 ? `${full.slice(0, 299)}…` : full;
+    return { id: `ai:${slug(label).slice(0, 80)}`, label, type: 'blocking', status: 'pending', source: 'ai' };
+  });
+}
+
+/**
+ * Resultado de una revisión de seguimiento: las contradicciones nuevas o que
+ * siguen, más las decisiones ya consideradas que no se aplicaron ni quedaron
+ * resueltas. Las advertencias nuevas se descartan: así el ciclo solo puede
+ * achicarse.
+ */
+function mergeFollowUp(parsed, considered = []) {
+  const resolved = new Set(arr(parsed?.resolved).map(Number));
+  const errors = normalizeIssues(parsed).filter((i) => i.severity === 'error');
+  return [...errors, ...considered.filter((_, n) => !resolved.has(n + 1))];
 }
 
 /**
@@ -210,4 +284,15 @@ function normalizeIssues(parsed) {
     .slice(0, MAX_ISSUES);
 }
 
-module.exports = { deterministicIssues, versionsKey, buildConsistencyMessages, normalizeIssues, roleIssues };
+module.exports = {
+  deterministicIssues,
+  versionsKey,
+  buildConsistencyMessages,
+  normalizeIssues,
+  mergeFollowUp,
+  buildStageCheckMessages,
+  normalizeStageCheck,
+  stageCheckItems,
+  STAGE_CHECK_PREFIX,
+  roleIssues,
+};

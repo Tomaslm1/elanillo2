@@ -24,7 +24,7 @@ module.exports = {
   greeting:
     'Vamos con los datos. Puedo generarte una propuesta de modelo a partir del problema y el MVP aprobados (botón "Generar propuesta"), o si prefieres conversamos primero: ¿hay algún dato que sepas que sí o sí hay que guardar?',
   goal:
-    'Diseñar el modelo físico relacional (PostgreSQL) coherente con el problema, los usuarios y el MVP aprobados: entidades, atributos con tipo, PK, FK, unicidad, obligatoriedad, índices y relaciones con cardinalidad.',
+    'Diseñar el modelo físico relacional (PostgreSQL) coherente con el problema, los usuarios y el MVP aprobados: entidades, atributos con tipo, PK, FK, unicidad, obligatoriedad, índices y relaciones con cardinalidad. En "description" de cada tabla escribe SOLO las restricciones que el esquema no expresa por sí mismo (únicos o índices parciales, CHECK entre columnas, transiciones que valida un trigger) y cita las reglas de negocio por su código (RN…) en vez de reescribirlas; lo que se pueda expresar como columna, unicidad o índice va en "attributes"/"indexes", y la descripción nunca contradice esos índices.',
   generatable: true,
   TYPES,
   schema: `{

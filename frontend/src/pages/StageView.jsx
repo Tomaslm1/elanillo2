@@ -199,6 +199,14 @@ export default function StageView({ project, stages, onChange }) {
     setBusy('approve');
     setError(null);
     try {
+      // Antes de aprobar, la IA busca contradicciones con lo ya aprobado; si hay, quedan como bloqueantes aquí mismo
+      const check = await post(`/projects/${project.id}/stages/${stageKey}/verify`);
+      if (check.issues?.length) {
+        setView((v) => ({ ...v, state: check.state }));
+        setError(`Antes de aprobar: ${check.issues.length} contradicción(es) con lo ya aprobado. Quedaron como bloqueantes en el checklist; corrígelas en el chat de esta etapa.`);
+        setTab('checklist');
+        return;
+      }
       const res = await post(`/projects/${project.id}/stages/${stageKey}/approve`);
       setNotice(res.message);
       await load({ force: true });
@@ -278,7 +286,7 @@ export default function StageView({ project, stages, onChange }) {
           )}
           {isOwner && !approved && !view.locked && (
             <button className="btn primary" onClick={approve} disabled={Boolean(busy) || p.blocking > 0 || dirty} title={p.blocking ? 'Resuelve los bloqueantes primero' : dirty ? 'Guarda tus cambios primero' : ''}>
-              {busy === 'approve' ? 'Aprobando…' : 'Aprobar etapa'}
+              {busy === 'approve' ? 'Verificando y aprobando…' : 'Aprobar etapa'}
             </button>
           )}
           {isOwner && approved && <button className="btn ghost" onClick={reopen}>Reabrir</button>}

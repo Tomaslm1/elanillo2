@@ -101,7 +101,7 @@ function sqlSchema(db) {
     // La descripción aprobada también es restricción (parciales, compuestas, de transición): va como comentario
     const lines = [
       `${code(e.id) ? `${code(e.id)} · ` : ''}${e.name}`,
-      ...(e.description ? wrap(`Reglas OBLIGATORIAS de esta tabla (las que no estén abajo como SQL, impleméntalas en el DDL con CHECK, UNIQUE parcial, EXCLUDE o trigger): ${e.description}`) : []),
+      ...(e.description ? wrap(`Reglas: ${e.description}`) : []),
     ];
     const doc = `${lines.map((l) => `-- ${l}`).join('\n')}\n`;
     return `${doc}CREATE TABLE ${q(e.name)} (\n${cols.join(',\n')}\n);`;
@@ -120,7 +120,11 @@ function sqlSchema(db) {
       idx.push(`CREATE ${i.unique ? 'UNIQUE ' : ''}INDEX ON ${q(e.name)} (${i.columns.map(q).join(', ')});`)
     );
   });
-  return [...tables, ...idx, ...fks].join('\n\n');
+  // Una sola vez, no en cada tabla: qué significan las reglas escritas como comentario
+  const header = db.entities.some((e) => e.description)
+    ? `${wrap('Las "Reglas" escritas como comentario sobre cada tabla son obligatorias y se SUMAN a sus restricciones SQL (no las reemplazan): las que no aparecen como SQL se implementan en la migración con CHECK, UNIQUE o índice parcial, EXCLUDE o trigger.').map((l) => `-- ${l}`).join('\n')}\n\n`
+    : '';
+  return header + [...tables, ...idx, ...fks].join('\n\n');
 }
 
 module.exports = { erDiagram, navigationMap, sqlSchema };

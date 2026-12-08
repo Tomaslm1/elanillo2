@@ -95,8 +95,10 @@ describe('Documentos finales: partes determinísticas', () => {
     expect(doc).not.toMatch(/Pruebas unitarias y funcionales/);
     expect(doc).not.toMatch(/CREATE TABLE/);
     expect(doc).not.toMatch(/\| Supuesto \|/);
-    expect(doc).toMatch(/## Anexo C — Capacidades del sistema/);
-    expect(doc).toMatch(/## Anexo D — Contratos que viven en la Especificación[\s\S]*Anexo A[\s\S]*Anexo C[\s\S]*Anexo E/);
+    expect(doc).toMatch(/## Anexo N — Capacidades del sistema/);
+    // Los anexos de la arquitectura no repiten las letras de la especificación (A–J)
+    expect(doc).not.toMatch(/^## Anexo [A-J]\b/m);
+    expect(doc).toMatch(/## Anexo O — Contratos que viven en la Especificación[\s\S]*Anexo A[\s\S]*Anexo C[\s\S]*Anexo E/);
   });
 
   test('los pasos del recorrido se citan como R01, R02… en el anexo y en lo que recibe la IA (no chocan con otros códigos)', () => {
@@ -132,15 +134,26 @@ describe('Documentos finales: partes determinísticas', () => {
     const conEscenario = { ...approved, ARCHITECTURE: { ...approved.ARCHITECTURE, data: { ...approved.ARCHITECTURE.data, selectedId: SCENARIOS[0].id } } };
     const arch = documents.assemble('ARCHITECTURE', '# X', conEscenario);
     expect(arch).toMatch(/Patrón de partida elegido: \*\*[^*]+\*\*\. Es el patrón general;[^.]*mandan sobre el nombre del patrón/);
+    // El escenario nuevo se nombra sin el proveedor de IA ni la etiqueta del catálogo
+    const nuevo = SCENARIOS.find((x) => x.isNew);
+    const conNuevo = { ...approved, ARCHITECTURE: { ...approved.ARCHITECTURE, data: { ...approved.ARCHITECTURE.data, selectedId: nuevo.id } } };
+    const archNuevo = documents.assemble('ARCHITECTURE', '# X', conNuevo);
+    expect(archNuevo).toContain('Patrón de partida elegido: **Monolito modular multicliente**.');
+    expect(archNuevo).not.toMatch(/IA gestionada|escenario nuevo/);
   });
 
   test('el cuerpo es breve y la arquitectura no repite la especificación', () => {
     const [spec] = documents.buildDocumentMessages('SPECIFICATION', { name: 'P' }, approved);
     const [arch] = documents.buildDocumentMessages('ARCHITECTURE', { name: 'P' }, approved);
-    expect(spec.content).toMatch(/unos 16\.000 caracteres/);
-    expect(arch.content).toMatch(/unos 14\.000 caracteres/);
+    expect(spec.content).toMatch(/unos 12\.000 caracteres/);
+    expect(arch.content).toMatch(/unos 9\.000 caracteres/);
     expect(arch.content).toMatch(/NO repitas la Especificación del producto/);
     expect(spec.content).not.toMatch(/NO repitas la Especificación del producto/);
+    // La arquitectura tampoco repite sus propios anexos, y la especificación acota las secciones que remiten a anexos
+    expect(arch.content).toMatch(/NO repitas tus propios anexos/);
+    expect(spec.content).toMatch(/secciones 7 a 15 tienen como máximo un párrafo/);
+    // Un supuesto solo se cita si contiene la decisión
+    expect(spec.content).toMatch(/Cita un supuesto[^.]*solo si SU texto contiene esa misma decisión/);
   });
 
   test('las instrucciones fijan la ruta base aprobada de la API en ambos documentos', () => {
@@ -157,7 +170,7 @@ describe('Documentos finales: partes determinísticas', () => {
     expect(spec).toMatch(/### F.1 Reglas de cobertura[\s\S]*\| Reglas de negocio \| Unitaria \| Por cada regla RN del Anexo J.3/);
     const arch = documents.assemble('ARCHITECTURE', '# X', { ...approved, ARCHITECTURE: { number: 1, data: getStage('ARCHITECTURE').normalize(F.ARCHITECTURE_AI) } });
     expect(arch).not.toMatch(/\| Ambientes \|  \|/);
-    expect(arch).toMatch(/## Anexo B.1 — Autenticación y operación[\s\S]*\| Sesión \/ token \| JWT corto \+ refresh \|/);
+    expect(arch).toMatch(/## Anexo M — Autenticación y operación[\s\S]*\| Sesión \/ token \| JWT corto \+ refresh \|/);
     const [sys] = documents.buildDocumentMessages('SPECIFICATION', { name: 'P' }, approved);
     expect(sys.content).toMatch(/8\. Requisitos y reglas de negocio .*Anexo J: no lo copies/);
   });
@@ -172,7 +185,10 @@ describe('Documentos finales: partes determinísticas', () => {
       ] }],
     });
     const sql = sqlSchema(db);
-    expect(sql).toMatch(/-- cita\n-- Reglas OBLIGATORIAS de esta tabla[^\n]*\n(-- [^\n]*\n)*CREATE TABLE "cita"/);
+    expect(sql).toMatch(/-- cita\n-- Reglas: Una cita por bloque[^\n]*\n(-- [^\n]*\n)*CREATE TABLE "cita"/);
+    // Qué significan las reglas se dice una sola vez, al inicio, y no en cada tabla
+    expect(sql.match(/se SUMAN/g)).toHaveLength(1);
+    expect(sql.indexOf('se SUMAN')).toBeLessThan(sql.indexOf('CREATE TABLE'));
     expect(sql).toMatch(/EXCLUDE USING gist/);
     expect(sql).toMatch(/"estado" TEXT NOT NULL CHECK \("estado" IN \('pendiente', 'confirmada'\)\)/);
     expect(sql).toMatch(/"inicio" TIMESTAMPTZ\(3\)/);
@@ -245,7 +261,7 @@ describe('Documentos finales: partes determinísticas', () => {
   test('el limpiador no rompe comandos y traduce nombres de campos internos', () => {
     const strip = documents.stripSourceRefs;
     expect(strip('Ejecutar cp .env.example .env y luego npm i .')).toBe('Ejecutar cp .env.example .env y luego npm i.');
-    expect(strip('Ver operations.deployment.')).toBe('Ver el procedimiento de despliegue (Arquitectura, Anexo B.1).');
+    expect(strip('Ver operations.deployment.')).toBe('Ver el procedimiento de despliegue (Arquitectura, Anexo M).');
   });
 
   test('la revisión final prioriza los vacíos que obligarían a inventar, con una decisión concreta', () => {
@@ -280,6 +296,28 @@ describe('Documentos finales: partes determinísticas', () => {
     const messages = documents.buildDocumentMessages('ARCHITECTURE', { name: 'P' }, approved);
     expect(messages[0].content).toMatch(/tareas de fondo, notificaciones/);
     expect(documents.buildDocumentMessages('SPECIFICATION', { name: 'P' }, approved)[0].content).toMatch(/Datos de prueba/);
+  });
+
+  test('los casos de uso y criterios de funcionalidades fuera del MVP se nombran en una línea, sin detallarlos', () => {
+    const mvp = approved.MVP.data;
+    const fuera = { id: 'F99', name: 'Beneficios', priority: 'WONT', description: 'Fuera' };
+    const conFuera = {
+      ...approved,
+      MVP: {
+        ...approved.MVP,
+        data: {
+          ...mvp,
+          features: [...mvp.features, fuera],
+          useCases: [...(mvp.useCases || []), { code: 'CU99', name: 'Ver beneficios', featureId: 'F99', actor: 'X', steps: ['a'], result: 'b' }],
+          acceptanceCriteria: [...(mvp.acceptanceCriteria || []), { code: 'CA99', featureId: 'F99', criterion: 'Ver ofertas', expected: 'Lista' }],
+        },
+      },
+    };
+    const spec = documents.assemble('SPECIFICATION', '# X', conFuera);
+    expect(spec).not.toMatch(/#### CU99/);
+    expect(spec).not.toMatch(/\| CA99 \|/);
+    expect(spec).toContain('- **CU99** Ver beneficios');
+    expect(spec).toContain('- **CA99** Ver ofertas');
   });
 
   test('el prompt de los documentos pide la sección de estrategia de pruebas', () => {
